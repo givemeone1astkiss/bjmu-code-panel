@@ -238,10 +238,17 @@ def probe(pids, login=False, wsl=False):
     mem = data["MemTotal"]
     disk = shutil.disk_usage(os.path.expanduser("~"))
     processes = {}
+    starts = {}
+    if pids:
+        with open("/proc/stat") as stream:
+            boot = next((int(row.split()[1]) for row in stream if row.startswith("btime ")), None)
+        hz = os.sysconf("SC_CLK_TCK")
     for pid in pids:
         try:
             parts = open("/proc/" + str(int(pid)) + "/stat").read().rsplit(")", 1)[1].split()
             processes[str(pid)] = parts[19] if parts[0] != "Z" else ""
+            if boot is not None and parts[0] != "Z":
+                starts[str(pid)] = boot + int(parts[19]) / hz
         except FileNotFoundError:
             processes[str(pid)] = ""
         except Exception:
@@ -257,6 +264,7 @@ def probe(pids, login=False, wsl=False):
         disk_used=round(disk.used / 2**30, 1),
         gpu=gpu,
         processes=processes,
+        process_starts=starts,
         owners=owners,
     )
     if wsl:

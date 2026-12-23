@@ -77,16 +77,11 @@ function handleClick(e) {
     case 'projectLog':
       projectLog(key);
       return;
-    case 'toggleArchived':
-      archivesOpen = !archivesOpen;
-      break;
     case 'archiveProject':
       b.disabled = true;
-      mutate({ action: 'archiveProject', project: key, value: !archivedProjects.has(key) }).finally(
-        () => {
-          b.disabled = false;
-        },
-      );
+      mutate({ action: 'archiveProject', project: key, value: true }).finally(() => {
+        b.disabled = false;
+      });
       return;
     case 'copyProject': {
       const project = projects.find((x) => x.id === key);
@@ -106,12 +101,18 @@ function handleClick(e) {
       $('pane').close();
       return;
     case 'pin':
-      if (t && !t.members) mutate({ action: 'pin', id: t.key, value: !pinned.has(key) });
+    case 'archive': {
+      if (!t || (action === 'archive' && !finished(t))) return;
+      const value = !(action === 'pin' ? pinned : archived).has(t.key);
+      const target = t.members
+        ? { report: t.id, members: t.members.map((item) => item.id) }
+        : { id: t.key };
+      b.disabled = true;
+      mutate({ action, ...target, value }).finally(() => {
+        b.disabled = false;
+      });
       return;
-    case 'archive':
-      if (t && !t.members && finished(t))
-        mutate({ action: 'archive', id: t.key, value: !archived.has(t.key) });
-      return;
+    }
   }
   render();
 }

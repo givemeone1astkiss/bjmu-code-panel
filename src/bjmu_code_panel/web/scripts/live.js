@@ -97,7 +97,6 @@ function acceptSnapshot(doc) {
   }));
   pinned = new Set();
   archived = new Set();
-  const samples = new Map();
   items = doc.tasks.map((t) => {
     const p = systems.findIndex((s) => t.platform === s.id);
     const elapsed =
@@ -107,13 +106,8 @@ function acceptSnapshot(doc) {
         ? !!(summaries[p].off || summaries[p].absent)
         : doc.now - t.updated > (t.heartbeat_s || 300);
     const off = stale && !finished(t);
-    const speed = doc.now - (t.progress_at || 0) < 300 ? t.rate_per_s : null;
     if (t.pinned) pinned.add(t.id);
     if (t.archived) archived.add(t.id);
-    samples.set(
-      t.id,
-      t.samples.filter((s) => Number.isFinite(s[2])).map((s) => ({ ts: s[0] * 1000, val: s[2] })),
-    );
     return {
       p,
       id: t.id,
@@ -122,12 +116,8 @@ function acceptSnapshot(doc) {
       status: t.status,
       ref: t.ref,
       raw: t,
-      unit: t.unit,
-      current: t.current,
-      total: t.total,
       asOf: doc.now,
       elapsed: off ? t.elapsed_s : elapsed,
-      rate: speed,
       lastEventAt: t.events.at(-1)?.at ?? t.created ?? 0,
       ended: t.ended ? t.ended * 1000 : null,
       off,
@@ -136,7 +126,6 @@ function acceptSnapshot(doc) {
       logs: t.events.map((e) => eventText(e, t.unit)),
     };
   });
-  snapshots = samples;
   fault = '';
   assembleReports(doc.reports, doc.now);
 }
@@ -177,14 +166,11 @@ async function mutate(body) {
     if (!r.ok) throw Error(data.error || 'The service restarted. Refresh and try again.');
     if (body.action === 'openProject' || body.action === 'openConfig') return;
     if (body.action === 'archiveProject') {
-      archivesOpen = true;
-      if (body.value && projectFilter === body.project) projectFilter = '';
       await pollLive();
       render();
-      toast(body.value ? 'Project archived' : 'Project restored');
-      $('projects')
-        .querySelector('[data-action="archiveProject"][data-key="' + CSS.escape(body.project) + '"]')
-        ?.focus({ preventScroll: true });
+      $('projects').querySelector('[data-action="project"][aria-pressed="true"]')?.focus({
+        preventScroll: true,
+      });
       return;
     }
     if (body.action !== 'pin' && $('pane').open) $('pane').close();

@@ -550,11 +550,9 @@ kbd {
   gap: 4px;
 }
 .task .meta,
-.progress .meta,
 .sub,
 .meta,
-.status,
-.progress.unknown {
+.status {
   font: 400 12px/1.4 var(--font);
   letter-spacing: normal;
 }
@@ -597,10 +595,6 @@ kbd {
   letter-spacing: normal;
 }
 
-.progress {
-  gap: 4px;
-  width: 84%;
-}
 .metric {
   font-size: 12px;
   font-weight: 500;
@@ -692,8 +686,11 @@ dialog::backdrop {
   gap: 8px;
   padding: 0 8px;
 }
+#taskTimes {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .device-line > :nth-child(2),
-#taskTimes > span:nth-child(2) {
+#taskTimes > span:is(:nth-child(2), :nth-child(3)) {
   text-align: center;
 }
 .device-line > :nth-child(3),
@@ -715,7 +712,7 @@ dialog::backdrop {
 #taskTimes b {
   white-space: nowrap;
 }
-#taskFinishDate {
+#taskTimes small {
   font-size: 12px;
   display: block;
   margin-top: 2px;
@@ -725,20 +722,23 @@ dialog::backdrop {
   #taskTimes {
     padding: 0;
   }
-  #taskFinishDate {
-    font-size: 11px;
+  #taskTimes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 16px;
+  }
+  #taskTimes > span:nth-child(2) {
+    text-align: right;
+  }
+  #taskTimes > span:nth-child(3) {
+    text-align: left;
   }
 }
 #detail .notice,
-.d-progress,
+#detailProgress,
 .metrics {
   margin: 24px 0;
 }
-.d-progress .meta,
-.metrics span {
-  font-size: 12px;
-}
-.d-progress .metric,
+#detailProgress .metric,
 .metrics b {
   font-size: 16px;
   font-weight: 500;
@@ -749,7 +749,6 @@ dialog::backdrop {
   padding: 0;
 }
 .logs,
-.plot,
 .field,
 .divider,
 .sheet p.sub,
@@ -760,8 +759,7 @@ dialog::backdrop {
   font-size: 12px;
   line-height: 1.6;
 }
-.logs,
-.plot {
+.logs {
   padding: 16px;
   border: 0;
   border-radius: 16px;
@@ -771,9 +769,6 @@ dialog::backdrop {
   margin-top: 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.plot svg {
-  display: block;
 }
 .actions,
 .form-buttons {
@@ -929,7 +924,6 @@ dialog::backdrop {
 .dark .dial,
 .dark .track,
 .dark .logs,
-.dark .plot,
 .dark .search,
 .dark .field input,
 .dark .field select {

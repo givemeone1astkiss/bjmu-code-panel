@@ -77,11 +77,13 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 
 默认任务日志在 `projects/<项目名>/tasks/<任务ID>/events.jsonl`，项目日志在 `projects/<项目名>/events.jsonl`。按 `config.json` 的 `logs` 和 CLI 返回路径读写。日志不包含凭据、敏感样本和完整命令行。
 
-### 预计完成时间
+### 开始与完成时间
+
+ETD / ATD 显示预计或实际开始时间，ETA / ATA 显示预计或实际结束时间。排队任务优先使用调度器的预计开始时间。手动维护的排队任务只有在有可靠依据时才用 `--etd` 填写带时区的 ISO 时间，失效时用 `--etd unknown`。接管正在运行的任务时优先核实 Slurm 或进程启动时间，必要时用 `--started` 填入真实开始时刻。不要把提交、挂载或检查时间当成开始时间。
 
 每次实际检查都重新评估 ETA。用近期稳定速度计算剩余秒数，即剩余工作量除以每秒处理量，再计入已知的收尾耗时。提交 `--remaining-s` 或带时区的 `--eta`。排队时不预测，速度失效或无法估计时用 `--eta unknown` 清除过期估计。
 
-只有可计量时才填 `--current`、`--total`、`--unit` 和 `--rate-per-s`。Worktop 用时间估计进度，Details 优先显示实测工作量。不要用阶段数、GPU 利用率或作业时限代替进度。程序可原子更新返回的本机 `progress` 文件。远端无法写入时，由 Agent 核对远端日志后在本机更新。
+只有可计量时才填 `--current`、`--total`、`--unit` 和 `--rate-per-s`。Worktop 和 Details 共用时间进度条，按实际开始时间、当前时间和预计完成时间计算。完成后显示 100%。工作量和速率用于日志与估时。不要用阶段数、GPU 利用率或作业时限代替进度。程序可原子更新返回的本机 `progress` 文件。远端无法写入时，由 Agent 核对远端日志后在本机更新。
 
 ```powershell
 python -B $panel agent update TASK_ID --stage "Validating" --current 120 --total 500 --unit samples --remaining-s 190 --note "120 predictions verified."

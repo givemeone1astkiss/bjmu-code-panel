@@ -4,13 +4,59 @@ import json
 import re
 import time
 
-from .records import DATA, FINAL, LOGS, atomic, clean, key, read, taskpath, writing
+from .records import (
+    DATA,
+    FINAL,
+    LOGS,
+    all_projects,
+    atomic,
+    clean,
+    edit,
+    key,
+    read,
+    taskpath,
+    writing,
+)
 
 REPORTS = DATA / "reports.json"
 
 
 def reports():
     return read(REPORTS, {})
+
+
+def visible_members(report, by_id, archived_projects):
+    return [
+        uid
+        for uid in report["members"]
+        if uid in by_id
+        and not by_id[uid].get("archived")
+        and by_id[uid].get("project_id") not in archived_projects
+    ]
+
+
+def update_report_tasks(uid, members, field, value):
+    """Apply a Worktop action only to the exact set of tasks the user saw."""
+    if field not in ("pinned", "archived") or type(value) is not bool or not isinstance(uid, str):
+        raise ValueError("Invalid report action")
+    with writing():
+        report = reports().get(uid)
+        if not report:
+            raise ValueError("Report not found")
+        rows = {k: read(taskpath(k)) for k in report["members"]}
+        archived = {p["id"] for p in all_projects() if p.get("archived")}
+        if (
+            not all(rows.values())
+            or members != visible_members(report, rows, archived)
+            or len(members) < 2
+        ):
+            raise ValueError("Report membership changed. Refresh and try again.")
+        if field == "archived" and any(rows[k]["status"] not in FINAL for k in members):
+            raise ValueError("Wait until all tasks in the report have ended.")
+        for k in members:
+            if bool(rows[k].get(field)) != value:
+                edit(k, {field: value}, "Worktop", expected=rows[k]["revision"])
+    return {"id": "report:" + uid}
 
 
 def change_report(uid, name=None, description=None, members=None):
@@ -136,13 +182,7 @@ def prepare_reports(tasks, resources, display, archived_projects=()):
         t["execution"] = hardware([t], index)
     result = []
     for r in reports().values():
-        members = [
-            by_id[i]
-            for i in r["members"]
-            if i in by_id
-            and not by_id[i].get("archived")
-            and by_id[i].get("project_id") not in archived_projects
-        ]
+        members = [by_id[i] for i in visible_members(r, by_id, archived_projects)]
         if len(members) >= 2:
             result.append(
                 dict(r, members=[t["id"] for t in members], execution=hardware(members, index))

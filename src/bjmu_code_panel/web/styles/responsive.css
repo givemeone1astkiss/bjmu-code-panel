@@ -32,9 +32,6 @@
   .bar {
     padding: 0 18px;
   }
-  .progress {
-    width: 88%;
-  }
   .plat {
     font-size: 13px;
     gap: 6px;
@@ -121,9 +118,6 @@
   }
   .cols {
     padding: 0 14px;
-  }
-  .progress {
-    width: 91%;
   }
   .duration,
   .metric,
@@ -431,17 +425,8 @@
   .metric > span {
     min-width: 29px;
   }
-  .progress {
-    width: 100%;
-    max-width: none;
-    gap: 2px;
-    font-size: 12px;
-  }
   .track {
     height: 6px;
-  }
-  .progress .meta {
-    font-size: 11.5px;
   }
   .duration {
     font-size: 12px;

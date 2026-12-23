@@ -47,6 +47,7 @@ for folder in (RES, PROJECTS):
 FINAL = {"done", "failed", "cancelled"}
 STATES = FINAL | {"running", "queued", "unknown"}
 LOCK = threading.RLock()
+_writer = threading.local()
 
 
 def iso(t=None):
@@ -122,6 +123,10 @@ def atomic(path, value):
 @contextlib.contextmanager
 def writing():
     """Also serializes simultaneous CLI processes and the collector."""
+    # A report action validates all members and edits them under the same file lock.
+    if getattr(_writer, "active", False):
+        yield
+        return
     with LOCK, (DATA / ".lock").open("a+b") as lock:
         lock.seek(0)
         if os.name == "nt":
@@ -133,8 +138,10 @@ def writing():
 
             fcntl.flock(lock, fcntl.LOCK_EX)
         try:
+            _writer.active = True
             yield
         finally:
+            _writer.active = False
             if os.name == "nt":
                 lock.seek(0)
                 msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
@@ -331,6 +338,7 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
             t = dict(
                 id=uid,
                 created=now,
+                etd_at=None,
                 started=None,
                 ended=None,
                 elapsed_s=0,
@@ -412,6 +420,9 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
                 "pid",
                 "heartbeat_s",
                 "progress_mtime",
+                "etd_at",
+                "started",
+                "ended",
                 "eta_at",
             ):
                 if x is not None and (
@@ -449,7 +460,22 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
         if t["archived"] and t["status"] not in FINAL:
             raise ValueError("Only finished tasks can be archived")
         if not ui:
-            if "elapsed_s" not in patch and not create and prev["status"] == "running":
+            if patch.get("etd_at") is not None and (
+                t["status"] != "queued" or not now < t["etd_at"] < 253402214400
+            ):
+                raise ValueError("Expected start must be a future time for a queued task")
+            if t["status"] != "queued" or (t.get("etd_at") or 0) <= now:
+                t["etd_at"] = None
+            if patch.get("started") is not None and (
+                t["status"] == "queued" or not 0 < t["started"] <= now
+            ):
+                raise ValueError("Actual start must be a past time for a task that has started")
+            if t["status"] == "queued" and t.get("slurm_state") != "SUSPENDED":
+                t["started"] = None
+                t["elapsed_s"] = 0
+            elif "elapsed_s" not in patch and patch.get("started") is not None:
+                t["elapsed_s"] = round((t.get("ended") or now) - t["started"], 3)
+            elif "elapsed_s" not in patch and not create and prev["status"] == "running":
                 t["elapsed_s"] = round(t["elapsed_s"] + max(0, now - prev["elapsed_at"]), 3)
             t["elapsed_at"] = now
             t["updated"] = now
@@ -500,6 +526,8 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
             "compute_type",
             "gpu_model",
             "partition",
+            "etd_at",
+            "started",
             "eta_at",
             "eta_source",
         )

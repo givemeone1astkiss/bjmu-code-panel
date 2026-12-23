@@ -124,23 +124,6 @@ dialog::backdrop {
   color: var(--red);
   background: var(--red-bg);
 }
-.d-progress {
-  margin: 20px 0;
-}
-.d-progress.progress {
-  width: 100%;
-  max-width: none;
-  gap: 7px;
-}
-.d-progress .track {
-  height: 9px;
-}
-.d-progress .metric {
-  font-size: 16px;
-}
-.d-progress .meta {
-  font-size: 13px;
-}
 .metrics {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -162,12 +145,6 @@ dialog::backdrop {
   border-top: 1px solid var(--rule);
   margin-top: 24px;
   padding-top: 22px;
-}
-.plot {
-  border-radius: 10px;
-  border: 1px solid var(--rule);
-  margin-top: 12px;
-  padding: 10px 0 0;
 }
 .logs {
   border-radius: 11px;

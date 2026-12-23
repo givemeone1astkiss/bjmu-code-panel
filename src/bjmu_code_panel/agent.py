@@ -59,6 +59,9 @@ def brief(t):
                 "gpu_model",
                 "gpu_count",
                 "gpu_observed",
+                "etd_at",
+                "started",
+                "ended",
                 "eta_at",
                 "eta_source",
                 "eta_checked_at",
@@ -196,6 +199,11 @@ def main(argv=None):
                 q.add_argument("--" + k)
         if sub in ["register", "update"]:
             q.add_argument("--status", choices=sorted(STATES))
+            start = q.add_mutually_exclusive_group()
+            start.add_argument("--etd", help="Expected start for a queued job, ISO time or unknown")
+            start.add_argument(
+                "--started", help="Verified actual start of an existing run, ISO time"
+            )
         if sub == "update":
             q.add_argument("--exit-code", type=int)
         if sub == "run":
@@ -235,16 +243,18 @@ def main(argv=None):
             )
         )
         return 0
-    eta = args.pop("eta", None)
+    for option, field in (("etd", "etd_at"), ("started", "started"), ("eta", "eta_at")):
+        stamp = args.pop(option, None)
+        if stamp is None:
+            continue
+        if option != "started" and stamp.lower() == "unknown":
+            args[field] = None
+            continue
+        if not any(c in stamp for c in ("T", " ")):
+            raise ValueError(f"Use --{option} YYYY-MM-DDTHH:MM:SS with an optional UTC offset")
+        args[field] = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
     remaining = args.pop("remaining_s", None)
-    if eta is not None:
-        if eta.lower() == "unknown":
-            args["eta_at"] = None
-        else:
-            if not any(c in eta for c in ("T", " ")):
-                raise ValueError("Use --eta YYYY-MM-DDTHH:MM:SS or --eta unknown")
-            args["eta_at"] = dt.datetime.fromisoformat(eta.replace("Z", "+00:00")).timestamp()
-    elif remaining is not None:
+    if remaining is not None:
         if remaining <= 0:
             raise ValueError("Remaining seconds must be positive")
         args["eta_at"] = time.time() + remaining
@@ -267,7 +277,7 @@ def main(argv=None):
             return run(uid, command)
         detached = args.pop("detach")
         args.update(status="running", heartbeat_s=90, detail=args.get("detail") or "Local process")
-    patch = {k: v for k, v in args.items() if v is not None or k == "eta_at"}
+    patch = {k: v for k, v in args.items() if v is not None or k in ("eta_at", "etd_at")}
     if "compute_type" not in patch:
         if patch.get("gpu_model") or patch.get("gpu_count"):
             patch["compute_type"] = "GPU"
@@ -302,6 +312,8 @@ def main(argv=None):
                         "compute_type",
                         "gpu_model",
                         "gpu_count",
+                        "etd_at",
+                        "started",
                         "eta_at",
                         "current",
                         "total",

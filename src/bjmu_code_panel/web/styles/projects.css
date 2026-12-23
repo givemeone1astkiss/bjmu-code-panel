@@ -183,29 +183,6 @@
   gap: 4px;
   min-width: 0;
 }
-.past-toggle {
-  width: 100%;
-  justify-content: space-between;
-  padding: 12px;
-  margin-top: 12px;
-  border-radius: 12px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-}
-.past-toggle[aria-expanded='true'] .ico {
-  transform: rotate(180deg);
-}
-.past-toggle:hover {
-  color: var(--brand);
-}
-.past-name {
-  flex: 1;
-  font-size: 13px;
-  color: var(--text);
-  overflow-wrap: anywhere;
-  padding: 8px 12px;
-}
 .project-pick,
 .log-link {
   display: flex;
@@ -405,11 +382,7 @@
 .row .prog .track {
   height: 7px;
 }
-#detailTimeProgress .metric {
-  gap: 12px;
-  font-size: 16px;
-}
-#detailTimeProgress .track {
+#detailProgress .track {
   height: 9px;
 }
 .finish time {

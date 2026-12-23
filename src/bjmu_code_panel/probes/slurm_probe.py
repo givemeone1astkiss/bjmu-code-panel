@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 # These two values are injected by the bridge before executing the sample.
 watched = globals().get("watched", [])
+history = globals().get("history", [])
 login_names = globals().get("login_names", [])
 
 
@@ -27,6 +28,14 @@ def seconds(s):
     return (int(a) * 86400 if sep else 0) + sum(
         int(v) * 60**i for i, v in enumerate(reversed((b if sep else a).split(":")))
     )
+
+
+def timestamp(value):
+    """Interpret Slurm's local date on the login host, where its zone is known."""
+    try:
+        return int(time.mktime(time.strptime(value, "%Y-%m-%dT%H:%M:%S")))
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def gpu(s):
@@ -283,6 +292,8 @@ if not nodes:
 # Node occupancy below is independent of the Worktop watch list.
 jobs = {}
 reports = []
+if watched or history:
+    os.environ.pop("SLURM_TIME_FORMAT", None)
 if watched:
     try:
         queue = get(
@@ -292,17 +303,18 @@ if watched:
             os.environ["USER"],
             "--jobs=" + ",".join(watched),
             "-o",
-            "%i|%T|%M|%P|%b|%R|%Z",
+            "%i|%T|%M|%P|%b|%S|%R|%Z",
         )
     except subprocess.CalledProcessError:
         # A job that has already left the queue can make a targeted lookup fail.
         queue = []
     for line in queue:
-        id, state, elapsed, part, request, reason, wd = line.split("|", 6)
+        id, state, elapsed, part, request, start, reason, wd = line.split("|", 7)
         if id not in watched:
             continue
         jobs[id] = dict(
             state=state,
+            start=timestamp(start),
             elapsed=seconds(elapsed),
             part=part,
             request=request,
@@ -310,7 +322,7 @@ if watched:
         )
         if state == "RUNNING" and "gpu:" not in request:
             reports.append((wd, id, reason))
-missing = [x for x in watched if x not in jobs]
+missing = [x for x in watched + history if x not in jobs]
 if missing:
     try:
         for line in get(
@@ -323,12 +335,14 @@ if missing:
             "-j",
             ",".join(missing),
             "-o",
-            "JobID,State,ElapsedRaw,Partition,ExitCode",
+            "JobID,State,ElapsedRaw,Partition,ExitCode,Start,End",
         ):
-            id, state, elapsed, part, code = line.split("|")[:5]
+            id, state, elapsed, part, code, start, end = line.split("|")[:7]
             if id in missing:
                 jobs[id] = dict(
                     state=state.split()[0].rstrip("+"),
+                    start=timestamp(start),
+                    end=timestamp(end),
                     elapsed=int(elapsed),
                     part=part,
                     request="",

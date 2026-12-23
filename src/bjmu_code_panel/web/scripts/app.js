@@ -40,11 +40,19 @@ function timeBar(value) {
   return `<div class="metric" role="progressbar" aria-label="${label}" aria-valuenow="${value}" title="${label} · ${value}%">
   <span class="track"><span class="fill" style="width:${value}%"></span></span><span>${value}%</span></div>`;
 }
+function updateTimeBar(node, progress) {
+  if (node.timePercent === progress) return;
+  node.innerHTML = timeBar(progress);
+  node.timePercent = progress;
+}
+function calendarDate(d) {
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
 function finishCell(t, finish) {
   if (finish == null) return '<span class="muted">—</span>';
   const d = new Date(finish),
     clock = time(finish);
-  const day = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const day = calendarDate(d);
   const label = finished(t) ? 'Actual finish' : 'Estimated finish';
   return `<time datetime="${d.toISOString()}" aria-label="${label} ${day} ${clock}" title="${day} ${clock}">
   <span>${clock}</span><small>${day}</small></time>`;
@@ -58,10 +66,7 @@ function updateRowTime(node, task) {
     node.querySelector('.elapsed-value').textContent = label;
     node.elapsedLabel = label;
   }
-  if (node.timePercent !== progress) {
-    node.querySelector('.prog').innerHTML = timeBar(progress);
-    node.timePercent = progress;
-  }
+  updateTimeBar(node.querySelector('.prog'), progress);
   if (node.finishAt !== finish) {
     node.querySelector('.finish').innerHTML = finishCell(task, finish);
     node.finishAt = finish;
@@ -74,16 +79,10 @@ function rowActions(t) {
   const k = esc(t.key),
     name = esc(t.name),
     pin = pinned.has(t.key);
-  const group = !!t.members,
-    canArchive = !group && finished(t);
-  const pinHint = group ? 'Pin individual tasks in details' : pinLabel(t.key);
-  const archiveHint = group
-    ? 'Archive individual tasks in details'
-    : canArchive
-      ? archiveLabel(t)
-      : 'Archive once the task has ended';
+  const canArchive = finished(t);
+  const archiveHint = canArchive ? archiveLabel(t) : 'Archive once the task has ended';
   return `<div class="row-actions">
-  <button type="button" data-action="pin" data-key="${k}" title="${pinHint}" aria-label="${pinLabel(t.key)} · ${name}" aria-pressed="${pin}" ${group ? 'disabled' : ''}>${ic('pin', 16)}</button>
+  <button type="button" data-action="pin" data-key="${k}" title="${pinLabel(t.key)}" aria-label="${pinLabel(t.key)} · ${name}" aria-pressed="${pin}">${ic('pin', 16)}</button>
   <button type="button" data-action="archive" data-key="${k}" title="${archiveHint}" aria-label="${archiveLabel(t)} · ${name}" ${canArchive ? '' : 'disabled'}>${ic('archive', 16)}</button>
  </div>`;
 }

@@ -130,10 +130,15 @@ def main():
                 active = name
             if isinstance(request, list):
                 ids = [i for i in request if re.fullmatch(r"\d+(?:_\d+)?", i)][:150]
+                history = [
+                    i for i in message.get("history", []) if re.fullmatch(r"\d+(?:_\d+)?", i)
+                ][:50]
                 out(
                     probe(
                         "watched="
                         + repr(ids)
+                        + "\nhistory="
+                        + repr(history)
                         + "\nlogin_names="
                         + repr(message["nodes"])
                         + "\n"

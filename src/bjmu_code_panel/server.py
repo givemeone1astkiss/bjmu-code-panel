@@ -28,7 +28,7 @@ from .records import (
     read,
     taskpath,
 )
-from .reporting import prepare_reports
+from .reporting import prepare_reports, update_report_tasks
 
 PORT = int(CONFIG["port"])
 HOST = "127.0.0.1:" + str(PORT)
@@ -89,6 +89,13 @@ def snapshot():
             v = {}
         v.pop("port", None)  # Older SSH caches included connection metadata.
         if h == "bjmu":
+            accounting = v.pop("accounting", {})
+            for task in rows:
+                if task.get("slurm") and task["status"] == "done" and not task.get("started"):
+                    entry = accounting.get(task["ref"], {})
+                    if entry.get("created") == task["created"] and entry.get("started"):
+                        for name in ("started", "ended", "elapsed_s"):
+                            task[name] = entry[name]
             for part in v.get("partitions", []):
                 if part.get("name") == "未分区":
                     part["name"] = "__unassigned__"
@@ -166,6 +173,15 @@ def action(payload):
             raise ValueError("Invalid project archive request")
         return archive_project(payload["project"], payload["value"])
     # The web client can only change existing archives.
+    if op in ("pin", "archive") and "report" in payload:
+        if set(payload) != {"action", "report", "members", "value"}:
+            raise ValueError("Invalid report action")
+        return update_report_tasks(
+            payload["report"],
+            payload["members"],
+            "pinned" if op == "pin" else "archived",
+            payload["value"],
+        )
     if op in ["pin", "archive", "update"]:
         if op == "update":
             p = {

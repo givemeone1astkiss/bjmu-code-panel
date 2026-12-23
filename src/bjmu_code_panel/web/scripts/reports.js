@@ -31,18 +31,13 @@ function assembleReports(reports, now) {
     const starts = members.map((m) => m.raw.started).filter(Number.isFinite);
     const started = starts.length ? Math.min(...starts) : null;
     const elapsed = started != null ? Math.max(0, (ended ? ended / 1000 : now) - started) : 0;
-    const sameUnit = members.every(
-      (m) => m.unit === members[0].unit && m.total > 0 && m.current != null,
-    );
-    const current = sameUnit
-      ? members.reduce((sum, m) => sum + m.current, 0)
-      : members.filter((m) => m.status === 'done').length;
-    const total = sameUnit ? members.reduce((sum, m) => sum + m.total, 0) : members.length;
+    const estimates = members.map((m) => m.raw.etd_at);
     const project = [...new Set(members.map((m) => m.raw.project).filter(Boolean))].join(' / ');
     const raw = {
       ...report,
       project,
       started,
+      etd_at: !started && estimates.every(Number.isFinite) ? Math.min(...estimates) : null,
       owner: members.length + ' tasks',
       eta_at:
         pending.length && pending.every((m) => eta(m, now) != null)
@@ -52,7 +47,7 @@ function assembleReports(reports, now) {
     const issues = members.filter((m) => m.status === 'failed' || m.status === 'cancelled');
     const logs = members
       .flatMap((m) =>
-        m.raw.events.map((e) => ({ at: e.at, text: m.name + ' · ' + eventText(e, m.unit) })),
+        m.raw.events.map((e) => ({ at: e.at, text: m.name + ' · ' + eventText(e, m.raw.unit) })),
       )
       .sort((a, b) => a.at - b.at)
       .slice(-20)
@@ -70,9 +65,6 @@ function assembleReports(reports, now) {
       ended,
       lastEventAt,
       off: pending.some((m) => m.off),
-      current,
-      total,
-      unit: sameUnit ? members[0].unit : 'tasks',
       desc: issues.length ? issues.length + ' unsuccessful' : '',
       note: issues.map((m) => m.name + ' · ' + labels[m.status]).join(' · '),
       logs,

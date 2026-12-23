@@ -29,8 +29,6 @@ const dur = (n) =>
 const fmt = (n, d = 1) => Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
 const finished = (t) => ['done', 'failed', 'cancelled'].includes(t.status);
 const stageUnit = (unit) => /^(stages?|阶段)$/i.test((unit || '').trim());
-const ratio = (t) =>
-  t.total > 0 && t.current != null ? Math.min(100, (100 * t.current) / t.total) : null;
 const taskNow = (t) => (pageSeconds && !fault && !t.off ? Date.now() / 1000 : t.asOf);
 function eta(t, now = taskNow(t)) {
   if (t.status !== 'running' || t.off || !Number.isFinite(t.raw.eta_at)) return null;
@@ -38,10 +36,12 @@ function eta(t, now = taskNow(t)) {
   if (t.raw.eta_source === 'rate' && now - t.raw.progress_at >= 300) return null;
   return t.raw.eta_at > now ? t.raw.eta_at - now : null;
 }
-// Worktop estimates wall-clock progress. Recorded work units stay in Task Details.
+// Both views measure time from the actual start. A queued estimate never advances the bar.
 function taskTiming(t, now = taskNow(t)) {
   const remaining = eta(t, now),
-    start = t.raw.started;
+    start = t.raw.started,
+    expected = t.status === 'queued' && t.raw.etd_at > now ? t.raw.etd_at : null;
+  const departure = start || expected;
   const elapsed =
     t.status === 'queued' && !t.elapsed
       ? null
@@ -53,12 +53,8 @@ function taskTiming(t, now = taskNow(t)) {
     const fraction = (now - start) / (t.raw.eta_at - start);
     progress = Math.min(99, Math.max(0, Math.round(fraction * 100)));
   }
-  return { elapsed, finish, remaining, progress };
+  return { elapsed, departure: departure ? departure * 1000 : null, finish, remaining, progress };
 }
-const qty = (t) =>
-  t.current == null
-    ? 'No progress reported'
-    : fmt(t.current, 2) + (t.total ? ' / ' + fmt(t.total, 2) : '') + ' ' + t.unit;
 let busy = false,
   fault = '',
   lastScan = 0;
@@ -72,8 +68,7 @@ let pageSeconds = 5,
 let pinned = new Set(),
   archived = new Set(),
   items = [],
-  summaries = [],
-  snapshots = new Map();
+  summaries = [];
 function stateOf(t) {
   return t.off && !finished(t) ? 'lost' : t.status;
 }

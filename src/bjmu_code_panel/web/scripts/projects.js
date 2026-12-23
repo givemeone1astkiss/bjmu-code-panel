@@ -1,8 +1,7 @@
 let projects = [],
   projectRoot = '',
   projectFilter = '',
-  archivedProjects = new Set(),
-  archivesOpen = false;
+  archivedProjects = new Set();
 const projectOf = (t) => t.raw.project_id || '__none';
 const tasksForScreen = () => [
   ...reportTasks,
@@ -10,10 +9,9 @@ const tasksForScreen = () => [
     (t) => !archivedProjects.has(projectOf(t)) && !archived.has(t.key) && !groupedIds.has(t.key),
   ),
 ];
-function projectTools(id, name, restore = false) {
-  const action = restore ? 'Restore Project' : 'Archive Project';
+function projectTools(id, name) {
   return `<button type="button" class="log-link" data-action="projectLog" data-key="${esc(id)}" title="View project log" aria-label="Project log for ${esc(name)}">${ic('history', 16)}</button>
- <button type="button" class="project-archive" data-action="archiveProject" data-key="${esc(id)}" title="${action}" aria-label="${action} · ${esc(name)}">${ic(restore ? 'restore' : 'archive', 16)}</button>`;
+ <button type="button" class="project-archive" data-action="archiveProject" data-key="${esc(id)}" title="Archive Project" aria-label="Archive Project · ${esc(name)}">${ic('archive', 16)}</button>`;
 }
 function projectList() {
   const groups = new Map();
@@ -22,7 +20,6 @@ function projectList() {
       const id = projectOf(t);
       if (!groups.has(id)) groups.set(id, { id, name: t.raw.project || 'Unassigned' });
     }
-  const past = projects.filter((p) => p.archived).sort((a, b) => a.name.localeCompare(b.name));
   const rows = [...groups.values()].sort(
     (a, b) => Number(a.id === '__none') - Number(b.id === '__none') || a.name.localeCompare(b.name),
   );
@@ -38,15 +35,7 @@ function projectList() {
  ${g.id !== '__none' ? projectTools(g.id, g.name) : ''}</div>`,
    )
    .join('')}
- </div>
- ${
-   past.length
-     ? `<button class="past-toggle" type="button" data-action="toggleArchived" aria-controls="pastProjects" aria-expanded="${archivesOpen}">Archived Projects ${ic('down', 15)}</button>
- <div id="pastProjects" class="project-rows" ${archivesOpen ? '' : 'hidden'}>
- ${past.map((p) => `<div class="project-line"><span class="past-name">${esc(p.name)}</span>${projectTools(p.id, p.name, true)}</div>`).join('')}
- </div>`
-     : ''
- }`;
+ </div>`;
 }
 function logEntries(project) {
   const entries = (project.events || []).slice().reverse();

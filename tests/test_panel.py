@@ -114,6 +114,106 @@ collect.reconcile_jobs({'100':sample,'200':sample},rows)
         self.assertEqual(len(self.agent("list")), 1)
         self.assertEqual(self.agent("show", t["id"])["gpu_count"], 1)
 
+    def test_report_actions_validate_the_whole_visible_group(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+from bjmu_code_panel import records,reporting,server
+def act(action,members,value=True):
+    result=server.action(dict(action=action, report='batch', members=members, value=value))
+    assert result['id']=='report:batch'
+def reject(members):
+    try:
+        act("archive",members)
+    except ValueError:
+        return
+    raise AssertionError('Unexpected archive')
+def get(uid):
+    return records.read(records.taskpath(uid))
+ids=['one','two','three']
+for uid in ids:
+    records.edit(uid, dict(project='Hidden' if uid=='three' else 'Study',
+        name=uid, description='Test',status='running' if uid=='two' else 'done'),create=True)
+reporting.change_report('batch','Batch','Verify grouping',ids)
+reject(ids)
+assert not any(get(uid)['archived'] for uid in ids)
+records.edit('two',{'status':'done'})
+records.archive_project(get('three')['project_id'],True)
+reject(ids)
+assert not any(get(uid)['archived'] for uid in ids)
+visible=server.snapshot()['reports'][0]['members']
+assert visible==ids[:2]
+act('pin',visible)
+assert [get(uid)['pinned'] for uid in ids]==[True,True,False]
+act('pin',visible,False)
+assert not any(get(uid)['pinned'] for uid in ids)
+act('archive',visible)
+assert [get(uid)['archived'] for uid in ids]==[True,True,False]
+assert not server.snapshot()['reports']
+assert len(records.all_tasks())==3
+""",
+        )
+
+    def test_job_start_times(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+import time
+from bjmu_code_panel import collect,records
+now=int(time.time())
+def observe(state,start,elapsed=0,end=None):
+    t=records.read(records.taskpath('queue'))
+    sample=dict(state=state,part='gpu',request='gpu:1',reason='',
+        elapsed=elapsed,start=start,end=end)
+    collect.reconcile_jobs({'23':sample},{'23':t})
+    return records.read(records.taskpath('queue'))
+records.edit('queue',dict(name='Test',description='Test',status='queued',slurm=True),create=True)
+q=observe('PENDING',now+300)
+assert q['etd_at']==now+300 and q['started'] is None and not q['elapsed_s']
+assert observe('PENDING',None)['etd_at'] is None
+r=observe('RUNNING',now-7200,7200)
+assert r['started']==now-7200 and r['etd_at'] is None
+f=observe('COMPLETED',now-7200,7195,now-5)
+assert f['started']==now-7200 and f['ended']==now-5
+task=records.edit('pid',dict(name='PID',description='Test',pid=44,watch_pid=True),create=True)
+collect.reconcile_proc({'44':'identity'},[task],{'44':now-1000})
+r=records.read(records.taskpath('pid'))
+assert r['started']==now-1000 and abs(r['elapsed_s']-1000)<3
+collect.reconcile_proc({'44':'different'},[r],{'44':now-2})
+assert records.read(records.taskpath('pid'))['started']==now-1000
+""",
+        )
+
+    def test_completed_job_times_are_cached_without_editing_archives(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+import time
+from bjmu_code_panel import collect,records,server
+now=int(time.time())
+task=records.edit('late', dict(name='Late', description='Test', platform='bjmu',
+    ref='12', slurm=True, status='done'),create=True)
+class Channel:
+    def sample(self, active, history):
+        self.history=history
+        assert not active
+        return {'jobs':{'12':dict(state='COMPLETED',start=now-200,end=now-10,elapsed=190)}}
+c=Channel()
+_,times=collect.accounting_times([task],{},c,{})
+assert c.history==['12']
+data={'accounting':times}
+collect.accounting_times([task],data,c,{})
+assert c.history==[]
+records.atomic(records.RES/'bjmu.json',data)
+row=server.snapshot()['tasks'][0]
+assert (row['started'],row['ended'],row['elapsed_s'])==(now-200,now-10,190)
+assert records.read(records.taskpath('late'))==task
+""",
+        )
+
     def test_progress_and_document_lifecycle(self):
         t = self.agent(
             "register",

@@ -40,9 +40,6 @@
   .metric {
     font-size: 12px;
   }
-  .progress {
-    width: 90%;
-  }
 }
 @media (max-width: 980px) {
   .top-tools {
@@ -287,10 +284,6 @@
   .row:hover,
   .row:focus-within {
     box-shadow: none;
-  }
-  .progress {
-    width: 100%;
-    max-width: none;
   }
   #tableHead {
     display: none;

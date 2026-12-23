@@ -166,7 +166,7 @@ class Slurm:
                 if p.poll() is None:
                     p.terminate()
 
-    def sample(self, ids):
+    def sample(self, ids, history=()):
         if isinstance(ids, list):
             config = FILES.current[1]["cluster"]
             options = {k: config[k] for k in ("loginNodes", "loginScanSeconds", "lustreMounts")}
@@ -188,6 +188,7 @@ class Slurm:
         p = self.proc
         request = {
             "target": ids,
+            "history": history,
             "nodes": nodes,
             "mounts": self.options["lustreMounts"] if ids == nodes[0] else [],
         }
@@ -336,6 +337,22 @@ def reconcile_jobs(jobs, tracked):
             reason=reason,
             detail=r["part"] + gpu_req,
         )
+        now = time.time()
+        start = r.get("start")
+        if state == "queued":
+            # A queue prediction must never count as running time.
+            patch["etd_at"] = start if start and start > now + 1 else None
+        elif state == "running" or state in FINAL:
+            end = r.get("end")
+            if state in FINAL and end and 0 < end <= now:
+                patch["ended"] = end
+            if start and 0 < start <= patch.get("ended", now):
+                patch["started"] = start
+            elif r["elapsed"] > 0 and (state == "running" or "ended" in patch):
+                # A run may be attached hours after launch. Keep a stable fallback.
+                inferred = patch.get("ended", now) - r["elapsed"]
+                if not old["started"] or inferred < old["started"] - 3:
+                    patch["started"] = inferred
         if r.get("part"):
             patch["partition"] = r["part"]
         if requested is not None:
@@ -358,7 +375,7 @@ def reconcile_jobs(jobs, tracked):
             pass
 
 
-def reconcile_proc(values, tracked):
+def reconcile_proc(values, tracked, starts=None):
     for t in tracked:
         ident = values.get(str(t["pid"]))
         patch = {}
@@ -372,6 +389,9 @@ def reconcile_proc(values, tracked):
             )
         else:
             patch.update(identity=ident, status="running", reason="")
+            start = (starts or {}).get(str(t["pid"]))
+            if start and 0 < start <= time.time() and start != t.get("started"):
+                patch["started"] = start
         try:
             edit(t["id"], patch, "PID", expected=t["revision"])
         except ValueError:
@@ -389,20 +409,61 @@ def interval(host, display=None):
     return (display or FILES.current[1])["platforms"][kind]["intervalSeconds"]
 
 
+def accounting_times(tasks, previous, channel, tracked):
+    """Look up completed jobs registered after exit without rewriting project events."""
+    missing = {
+        t["ref"]: t
+        for t in tasks
+        if t.get("slurm")
+        and t["status"] == "done"
+        and not t.get("started")
+        and not t.get("archived")
+        and t.get("ended")
+    }
+    now = time.time()
+    cache = {
+        ref: entry
+        for ref, entry in previous.get("accounting", {}).items()
+        if ref in missing and entry.get("created") == missing[ref]["created"]
+    }
+    due = [
+        ref for ref in missing if ref not in cache or cache[ref].get("retry", float("inf")) <= now
+    ][:50]
+    report = channel.sample(list(tracked), history=due)
+    for ref in due:
+        job = report["jobs"].get(ref, {})
+        start, end = job.get("start"), job.get("end")
+        entry = {"created": missing[ref]["created"]}
+        if (
+            job.get("state") == "COMPLETED"
+            and start
+            and end
+            and 0 < start <= end <= missing[ref]["ended"] + 5
+        ):
+            entry.update(started=start, ended=end, elapsed_s=job["elapsed"])
+        else:
+            entry["retry"] = now + 3600
+        cache[ref] = entry
+    return report, cache
+
+
 def sample(path, host, channel, route=None, stop=None):
-    tasks = [t for t in all_tasks() if t["platform"] == host and t["status"] not in FINAL]
+    tasks = [t for t in all_tasks() if t["platform"] == host]
     if host == "bjmu":
-        tracked = {t["ref"]: t for t in tasks if t.get("slurm")}
-        report = channel.sample(list(tracked))
+        previous = read(path, {})
+        tracked = {t["ref"]: t for t in tasks if t.get("slurm") and t["status"] not in FINAL}
+        report, times = accounting_times(tasks, previous, channel, tracked)
         if stop and stop.is_set():
             return
         data = summarize(report["nodes"])
+        data["accounting"] = times
         data["owners"] = report.get("owners")
         jobs = {ref: job for ref, job in report["jobs"].items() if ref in tracked}
         reconcile_jobs(jobs, tracked)
         data["running"] = sum(j["state"] == "RUNNING" for j in jobs.values())
         data["queued"] = sum(j["state"] == "PENDING" for j in jobs.values())
     else:
+        tasks = [t for t in tasks if t["status"] not in FINAL]
         if host == "local":
             # Pre-WSL watched Windows PIDs can still finish, but never join Linux device records.
             legacy = [t for t in tasks if t.get("watch_pid") and t.get("pid_scope") != "wsl"]
@@ -463,9 +524,8 @@ def sample(path, host, channel, route=None, stop=None):
                 )
             except ValueError:
                 pass
-        reconcile_proc(data.pop("processes"), tracked)
+        reconcile_proc(data.pop("processes"), tracked, data.pop("process_starts", {}))
     if channel:
-        previous = read(path, {})
         data["logins"] = {
             k: v
             for k, v in previous.get("logins", {}).items()

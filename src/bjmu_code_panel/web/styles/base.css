@@ -674,13 +674,6 @@ kbd {
   font-size: 13px;
   justify-content: space-between;
 }
-.progress {
-  width: 82%;
-  max-width: 255px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
 .track {
   height: 7px;
   border-radius: 9px;
@@ -703,12 +696,6 @@ kbd {
 }
 .done .fill {
   background: #33b895;
-}
-.progress .sub,
-.progress .meta {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .duration {
   font-size: 13.5px;
