@@ -1,0 +1,340 @@
+"""Coding Panel localhost service. No command, credential or arbitrary path API."""
+
+import http.server
+import json
+import os
+import secrets
+import signal
+import threading
+import time
+import urllib.request
+from urllib.parse import urlsplit
+
+from . import assets, documents
+from .collect import interval, route_tag, same_laptop_source, start, targets
+from .configuration import CONFIG, CONFIG_DIR, FILES
+from .records import (
+    DATA,
+    LOGS,
+    PROJECTS,
+    RES,
+    all_projects,
+    all_tasks,
+    archive_project,
+    atomic,
+    edit,
+    project_by_id,
+    project_folder,
+    read,
+    taskpath,
+)
+from .reporting import prepare_reports
+
+PORT = int(CONFIG["port"])
+HOST = "127.0.0.1:" + str(PORT)
+URL = "http://" + HOST
+PAGE = DATA / "index.html"
+STOP = threading.Event()
+TOKEN = secrets.token_urlsafe(32)
+BOOT = time.time()
+
+# Normalize earlier system labels in the API response only. Never rewrite task files or notes.
+OLD_LABELS = {
+    "unit": {"项": "items", "阶段": "stages"},
+    "actor": {"工作台": "Worktop", "进程监控": "Process monitor", "进度文件": "Progress file"},
+    "reason": {
+        "用户暂挂": "Held by user",
+        "管理员暂挂": "Held by admin",
+        "等待调度优先级": "Waiting for priority",
+        "等待资源": "Waiting for resources",
+        "等待前置作业": "Waiting on job",
+        "前置条件未满足": "Dependency unmet",
+        "用户资源限额": "User quota reached",
+        "内存不足": "Out of memory",
+        "超过时限": "Time limit reached",
+        "已离队，等待 sacct 确认": "Left queue, awaiting sacct",
+        "进程已退出或 PID 已变更，等待 Agent 确认": "Process exited or PID changed. Awaiting Agent confirmation.",
+    },
+}
+
+
+def normalize_labels(record):
+    for field, values in OLD_LABELS.items():
+        if record.get(field) in values:
+            record[field] = values[record[field]]
+    if record.get("stage") == "验收完成":
+        record["stage"] = "Verified"
+
+
+def snapshot():
+    ts = time.time()
+    rows = all_tasks()
+    projects = all_projects()
+    for doc in rows + projects:
+        normalize_labels(doc)
+        for event in doc.get("events", []):
+            normalize_labels(event)
+            if event.get("changes"):
+                normalize_labels(event["changes"])
+    resources = []
+    routes, display, warning = FILES.current
+    for h in targets(routes, display):
+        try:
+            v = read(RES / (h + ".json"), {})
+        except (OSError, ValueError):
+            v = {}
+        if h == "local" and v.get("sampled") and not same_laptop_source(v):
+            v = {}
+        if h in routes and v.pop("_route", None) != route_tag(h, routes[h]):
+            v = {}
+        v.pop("port", None)  # Older SSH caches included connection metadata.
+        if h == "bjmu":
+            for part in v.get("partitions", []):
+                if part.get("name") == "未分区":
+                    part["name"] = "__unassigned__"
+        v.update(host=h, interval=interval(h, display))
+        if max(v.get("sampled", 0), v.get("attempt", 0)) < BOOT:
+            v.update(online=False, loading=True)
+            v.pop("error", None)
+            v.pop("retry", None)
+        elif not v.get("sampled"):
+            v.setdefault("online", False)
+            v.setdefault("loading", not v.get("error"))
+        elif ts - v["sampled"] > max(v["interval"] * 2.5, 25):
+            if v.get("online"):
+                v.update(error="Waiting for new data", online=False)
+        resources.append(v)
+    reports = prepare_reports(
+        rows, resources, display, {p["id"] for p in projects if p.get("archived")}
+    )
+    revision = assets.revision(display)
+    display = {k: v for k, v in display.items() if k != "assets"}
+    return dict(
+        now=ts,
+        resources=resources,
+        tasks=rows,
+        reports=reports,
+        archive=str(PROJECTS),
+        projects=projects,
+        display=display,
+        config_warning=warning,
+        project_root=str(PROJECTS),
+        asset_revision=revision,
+        service="Coding Panel",
+        token=TOKEN,
+    )
+
+
+def open_project(pid):
+    # Only local project IDs are accepted. Explorer never receives a client-supplied path.
+    if not isinstance(pid, str):
+        raise ValueError("Invalid project ID")
+    root = PROJECTS.resolve()
+    folder = root
+    if pid:
+        doc = project_by_id(pid)
+        if not doc:
+            raise ValueError("Project record not found")
+        folder = project_folder(doc["name"])
+    if not folder.is_dir():
+        raise ValueError("Project folder not found")
+    try:
+        os.startfile(str(folder), "open")
+    except (OSError, AttributeError, NotImplementedError) as e:
+        raise ValueError("Could not open the project folder in File Explorer") from e
+    return dict(id=pid)
+
+
+def action(payload):
+    op = payload.get("action")
+    if op == "openConfig":
+        if set(payload) != {"action"}:
+            raise ValueError("Invalid configuration folder request")
+        if not FILES.path.is_file() or FILES.path.parent != CONFIG_DIR:
+            raise ValueError("Configuration folder not found")
+        try:
+            os.startfile(str(CONFIG_DIR), "open")
+        except (OSError, AttributeError, NotImplementedError) as e:
+            raise ValueError("Could not open the configuration folder in File Explorer") from e
+        return dict(id="config")
+    if op == "openProject":
+        if payload.keys() - {"action", "project"}:
+            raise ValueError("Invalid project request")
+        return open_project(payload.get("project", ""))
+    if op == "archiveProject":
+        if set(payload) != {"action", "project", "value"}:
+            raise ValueError("Invalid project archive request")
+        return archive_project(payload["project"], payload["value"])
+    # The web client can only change existing archives.
+    if op in ["pin", "archive", "update"]:
+        if op == "update":
+            p = {
+                k: payload[k]
+                for k in ["status", "current", "note", "total", "stage", "unit"]
+                if k in payload
+            }
+        else:
+            p = {"pinned" if op == "pin" else "archived": payload["value"]}
+        if not p:
+            raise ValueError("Enter changes to save")
+        uid = payload["id"]
+        old = read(taskpath(uid))
+        if not old:
+            raise ValueError("Task not found")
+        if "status" in p and (
+            old.get("slurm") or old.get("watch_pid") or "pid" in old and old["status"] == "running"
+        ):
+            raise ValueError("The monitor manages this job status")
+        return edit(uid, p, "Worktop", expected=payload.get("revision"))
+    raise ValueError("Unknown action")
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, status, value, mime="application/json; charset=utf-8", document=""):
+        if not isinstance(value, bytes):
+            value = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(value)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if document else "DENY")
+        if document:
+            self.send_header("Referrer-Policy", "no-referrer")
+            scope = URL + document
+            # The reader may run its own scripts, without a same-origin grant.
+            # A stand-alone SVG, CSV or other subresource gets no script privileges.
+            if mime.startswith("text/html"):
+                policy = (
+                    f"default-src 'none'; sandbox allow-scripts; script-src {scope} 'unsafe-inline'; "
+                    f"connect-src {scope}data/; style-src {scope} 'unsafe-inline'; "
+                    f"img-src {scope} data: blob:; font-src {scope} data:; "
+                    f"base-uri 'none'; form-action 'none'; frame-ancestors {URL}"
+                )
+            else:
+                policy = (
+                    "default-src 'none'; sandbox; style-src 'unsafe-inline'; frame-ancestors 'none'"
+                )
+                if self.headers.get("Origin") == "null":
+                    self.send_header("Access-Control-Allow-Origin", "null")
+            self.send_header("Content-Security-Policy", policy)
+            self.send_header("X-DNS-Prefetch-Control", "off")
+            self.send_header(
+                "Permissions-Policy",
+                "camera=(), microphone=(), geolocation=(), clipboard-read=(), clipboard-write=()",
+            )
+        else:
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.end_headers()
+        try:
+            self.wfile.write(value)
+        except OSError:
+            pass
+
+    def do_GET(self):
+        if self.headers.get("Host") != HOST:
+            return self.send(403, {})
+        path = urlsplit(self.path).path
+        if path == "/":
+            return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        if path == "/api/snapshot":
+            return self.send(200, snapshot())
+        if path == "/api/docs":
+            return self.send(200, documents.catalog(reader=True))
+        if path.startswith(("/docs/", "/reader/")):
+            try:
+                if path.startswith("/docs/"):
+                    # Stable document links from the CLI enter the same scoped reader.
+                    target, mime = documents.resource(path)
+                    if not mime.startswith("text/html"):
+                        return self.send(404, {})
+                    self.send_response(302)
+                    self.send_header("Location", documents.reader_url(path))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    return
+                target, mime, scope = documents.reader_resource(path)
+                return self.send(200, target.read_bytes(), mime, document=scope)
+            except (OSError, ValueError, RuntimeError):
+                return self.send(404, {})
+        if path == "/api/assets":
+            display = FILES.current[1]
+            return self.send(
+                200, dict(revision=assets.revision(display), assets=assets.catalog(display))
+            )
+        if path == "/api/health":
+            return self.send(200, dict(service="Coding Panel", pid=os.getpid()))
+        return self.send(404, {})
+
+    def do_POST(self):
+        if (
+            self.headers.get("Host") != HOST
+            or self.headers.get("Origin") != URL
+            or not secrets.compare_digest(self.headers.get("X-Panel", "").encode(), TOKEN.encode())
+        ):
+            return self.send(403, {})
+        if self.path != "/api/actions":
+            return self.send(404, {})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 16384:
+                raise ValueError("Invalid request size")
+            doc = json.loads(self.rfile.read(size))
+            if not isinstance(doc, dict):
+                raise ValueError("Invalid request")
+            if doc.get("action") == "stop":
+                self.send(200, dict(ok=True))
+                STOP.set()
+                return
+            t = action(doc)
+            return self.send(200, dict(ok=True, id=t["id"]))
+        except (ValueError, KeyError, TypeError) as e:
+            return self.send(400, dict(error=str(e)[:120]))
+        except OSError:
+            return self.send(500, dict(error="Could not save the task record"))
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+
+def serve():
+    with Server(("127.0.0.1", PORT), Handler) as srv:
+        from .build import build
+
+        build(PORT, PAGE)
+        srv.timeout = 0.35
+        signal.signal(signal.SIGTERM, lambda *_: STOP.set())
+        threads = start(STOP)
+        atomic(
+            DATA / "service.json",
+            {
+                "pid": os.getpid(),
+                "url": URL,
+                "port": PORT,
+                "started": time.time(),
+                "logs": {k: str(v) for k, v in LOGS.items()},
+            },
+        )
+        try:
+            while not STOP.is_set():
+                srv.handle_request()
+        finally:
+            STOP.set()
+            for t in threads:
+                t.join(5)
+            (DATA / "service.json").unlink(missing_ok=True)
+
+
+def call(path, body=None, token=""):
+    req = urllib.request.Request(
+        URL + path,
+        data=json.dumps(body).encode() if body else None,
+        headers={"X-Panel": token, "Origin": URL, "Content-Type": "application/json"},
+    )
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=2) as r:
+        return json.load(r)

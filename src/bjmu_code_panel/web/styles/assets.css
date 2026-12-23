@@ -1,0 +1,245 @@
+/* Shared assets */
+#assetWarning {
+  margin-bottom: 24px;
+}
+.asset-bar .search {
+  width: 256px;
+}
+.asset-bar .search input {
+  flex: 1;
+  min-width: 0;
+}
+#assetTabs .tab {
+  gap: 10px;
+  padding-inline: 20px;
+}
+#assetBrowser {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.asset-row.sheet {
+  --edge: 32px;
+  --indent: 37px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+}
+.asset-row summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  list-style: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  padding: 20px var(--edge);
+  min-height: 76px;
+  font: 500 17px/1.5 var(--font);
+  border-radius: inherit;
+  transition: color 0.18s ease;
+}
+.asset-row summary::-webkit-details-marker {
+  display: none;
+}
+.asset-row summary:focus-visible {
+  outline-offset: -5px;
+}
+.asset-row summary span,
+.asset-place code,
+.asset-device span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.asset-icon {
+  color: var(--brand);
+}
+.asset-arrow {
+  margin-left: auto;
+  color: var(--muted);
+  transition:
+    transform 0.2s ease,
+    color 0.2s ease;
+}
+.asset-row[open] .asset-arrow {
+  transform: rotate(180deg);
+  color: var(--brand);
+}
+.asset-row summary:hover,
+.asset-row summary:hover .asset-arrow,
+.asset-copy:hover {
+  color: var(--brand);
+}
+.asset-detail {
+  padding: 0 var(--edge) 24px calc(var(--edge) + var(--indent));
+}
+.asset-detail .asset-description {
+  max-width: 86ch;
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.asset-detail h3 {
+  margin: 20px 0 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.asset-detail ul {
+  list-style: none;
+  padding: 0;
+}
+.asset-place {
+  display: grid;
+  grid-template-columns: minmax(160px, 24%) minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px 20px;
+  min-height: 40px;
+}
+.asset-place + .asset-place {
+  margin-top: 6px;
+}
+.asset-device,
+.asset-empty {
+  display: flex;
+  align-items: center;
+}
+.asset-device {
+  gap: 10px;
+  color: var(--text);
+}
+.asset-device .ico {
+  color: var(--muted);
+}
+.asset-place code {
+  font: 14px/1.6 var(--mono);
+  color: var(--ink);
+  user-select: all;
+}
+.asset-copy {
+  color: var(--muted);
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+}
+.asset-copy:hover {
+  box-shadow: var(--dim);
+}
+.asset-copy:active {
+  box-shadow: var(--press);
+}
+.asset-empty.sheet {
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 240px;
+  color: var(--muted);
+  font-size: 15px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (interpolate-size: allow-keywords) {
+    .asset-row {
+      interpolate-size: allow-keywords;
+    }
+    .asset-row::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition:
+        block-size 0.2s ease,
+        content-visibility 0.2s allow-discrete;
+    }
+    .asset-row[open]::details-content {
+      block-size: auto;
+    }
+  }
+}
+@media (min-width: 881px) and (max-width: 1100px) {
+  .top-tools .clock {
+    display: none;
+  }
+  nav a {
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 800px) {
+  .asset-bar .search {
+    flex: 1;
+    max-width: 224px;
+    min-width: 164px;
+  }
+  .asset-row.sheet {
+    --edge: 24px;
+  }
+  .asset-row summary {
+    min-height: 68px;
+    font-size: 16px;
+  }
+  .asset-place {
+    grid-template-columns: minmax(0, 1fr) 40px;
+    gap: 4px 12px;
+  }
+  .asset-place code {
+    grid-column: 1;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .asset-copy {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    width: 40px;
+    height: 40px;
+  }
+  .asset-place + .asset-place {
+    margin-top: 16px;
+  }
+  .asset-detail h3 {
+    margin-bottom: 10px;
+  }
+}
+@media (max-width: 570px) {
+  .asset-bar.resource-bar {
+    row-gap: 20px;
+    margin-bottom: 24px;
+  }
+  #assetTabs {
+    width: 100%;
+  }
+  #assetTabs .tab {
+    flex: auto;
+  }
+  .asset-bar .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .asset-row.sheet {
+    --edge: 20px;
+    --indent: 0px;
+    border-radius: 20px;
+  }
+  .asset-row summary {
+    gap: 12px;
+    font-size: 15px;
+  }
+  .asset-detail .asset-description {
+    font-size: 13px;
+  }
+  #assetBrowser {
+    gap: 20px;
+  }
+}
+@media (max-width: 520px) {
+  nav {
+    gap: 4px;
+  }
+  nav a {
+    padding-inline: 12px;
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 370px) {
+  #assetTabs .tab {
+    padding-inline: 12px;
+    gap: 6px;
+  }
+}

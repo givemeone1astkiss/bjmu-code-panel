@@ -1,0 +1,142 @@
+.stat-grid {
+  grid-template-columns: 22% 21% 15% 15% 15% 9% 3%;
+}
+.stat-grid span,
+.owner-short {
+  min-width: 0;
+}
+.owner-short {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.owner-short,
+.who {
+  overflow-wrap: anywhere;
+  padding-right: 8px;
+}
+.who {
+  font-size: 14px;
+}
+.machine-id small {
+  max-width: 100%;
+  padding-right: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.owner-short .who {
+  padding-right: 0;
+}
+.stat .g-read {
+  gap: 12px;
+  white-space: nowrap;
+}
+.stat .bars {
+  min-width: 0;
+  width: 48%;
+  gap: 5px;
+}
+.stat .mini-track {
+  min-width: 0;
+}
+.stat .bars.many {
+  width: 60%;
+  gap: 3px;
+}
+.stat .many .mini-track {
+  width: 4px;
+}
+.stat .stat-value {
+  padding-right: 6px;
+}
+.stat .machine-id > span {
+  overflow-wrap: anywhere;
+}
+.stat .machine-id .dot {
+  flex: none;
+}
+@media (max-width: 980px) {
+  .stat-grid {
+    grid-template-columns: 21% 20% 15% 15% 15% 11% 3%;
+    font-size: 12px;
+  }
+  .stat .bars {
+    gap: 4px;
+  }
+  .stat .bars.many {
+    gap: 2px;
+  }
+  .stat .mini-track {
+    width: 4px;
+  }
+  .who,
+  .machine-id > span {
+    font-size: 12px;
+  }
+  .stat .g-read {
+    gap: 6px;
+  }
+}
+@media (max-width: 800px) {
+  .matrix {
+    padding-inline: 16px;
+  }
+  .stat-grid {
+    padding-inline: 16px;
+  }
+  .matrix .stat-grid.titles {
+    padding: 0 16px;
+  }
+}
+@media (max-width: 700px) {
+  .stat {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-height: 0;
+  }
+  .stat .owner-short {
+    grid-column: span 3;
+    padding: 0;
+  }
+  .stat .owner-short i {
+    flex-shrink: 0;
+  }
+  .stat .mini-track {
+    width: 6px;
+  }
+  .stat .bars {
+    width: auto;
+    max-width: 45%;
+  }
+  .stat .g-read {
+    gap: 10px;
+  }
+  .stat .bars.many {
+    width: 100%;
+    max-width: 46%;
+    gap: 2px;
+  }
+  .stat .stat-value {
+    padding: 0;
+  }
+  .stat .stat-value .small-only {
+    display: block;
+  }
+  .stat .stat-value:nth-child(5) {
+    text-align: center;
+  }
+  .stat .stat-value:nth-child(6) {
+    text-align: right;
+  }
+  .machine-id > span {
+    font-size: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .stat .bars.many {
+    gap: 1.5px;
+  }
+  .stat .stat-value {
+    font-size: 11px;
+  }
+}

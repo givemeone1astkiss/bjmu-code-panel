@@ -1,0 +1,150 @@
+"""Explicit Worktop reports over real task IDs. No second scheduler or copied task state."""
+
+import json
+import re
+import time
+
+from .records import DATA, FINAL, LOGS, atomic, clean, key, read, taskpath, writing
+
+REPORTS = DATA / "reports.json"
+
+
+def reports():
+    return read(REPORTS, {})
+
+
+def change_report(uid, name=None, description=None, members=None):
+    uid = key(uid)
+    with writing():
+        current = reports()
+        if members is None:
+            if uid not in current:
+                raise ValueError("Report not found")
+            previous = current.pop(uid)
+            event = {"action": "ungroup", "report": previous}
+        else:
+            name, description = clean(name, 100), clean(description, 500)
+            if not name or not description:
+                raise ValueError("A report needs a name and description")
+            ids = [key(v) for v in members]
+            if len(ids) < 2 or len(set(ids)) != len(ids):
+                raise ValueError("Use at least two distinct task IDs")
+            busy = {m for k, r in current.items() if k != uid for m in r["members"]}
+            for member in ids:
+                item = read(taskpath(member))
+                if not item or item.get("id") != member:
+                    raise ValueError("Task not found: " + member)
+                if member in busy:
+                    raise ValueError("Task already belongs to another report: " + member)
+            current[uid] = dict(id=uid, name=name, description=description, members=ids)
+            event = {"action": "report", "report": current[uid]}
+        atomic(REPORTS, current)
+        LOGS["reports"].parent.mkdir(parents=True, exist_ok=True)
+        with LOGS["reports"].open("a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(event, at=time.time()), ensure_ascii=False) + "\n")
+    return event
+
+
+def short_model(model):
+    name = re.sub(r"^(?:NVIDIA\s+)?(?:GeForce\s+)?", "", model or "", flags=re.I).strip()
+    name = re.sub(r"\s+(?:\d+\s*GB|PCIe|SXM\d*|Laptop GPU)(?:\s.*)?$", "", name, flags=re.I)
+    return name or None
+
+
+def device_index(resources, display):
+    """Associate real physical cards by platform, node and GPU index, not job name."""
+    fallback = {
+        name: meta["gpuModel"]
+        for name, meta in display.get("partitions", {}).items()
+        if meta.get("gpuModel")
+    }
+    matches, models = {}, {}
+
+    def index(host, node, card, model):
+        model = short_model(card.get("name") or model)
+        if model:
+            models.setdefault(host, set()).add(model)
+        for run in card.get("tasks") or []:
+            uid = (
+                "slurm-" + str(run["job"])
+                if host == "bjmu" and run.get("job")
+                else run.get("task_id")
+            )
+            if uid:
+                matches.setdefault((host, uid), {})[(node, card["index"])] = model
+
+    for r in resources:
+        host = r["host"]
+        if host == "bjmu":
+            for part in r.get("partitions", []):
+                for n in part.get("members", []):
+                    for g in n.get("devices") or []:
+                        index(host, n["name"], g, n.get("model") or fallback.get(part["name"]))
+        else:
+            for g in r.get("gpu") or []:
+                index(host, host, g, None)
+    return matches, models, fallback
+
+
+def hardware(tasks, index):
+    matches, host_models, fallback = index
+    groups = {}
+    counted = set()
+    live = any(t["status"] not in FINAL for t in tasks)
+    for t in tasks:
+        host = t["platform"]
+        hits = matches.get((host, t["id"]), {}) if t["status"] == "running" else {}
+        count = t.get("gpu_count")
+        if count is None:
+            count = t.get("gpu_observed")
+        gpu = bool(t.get("gpu_requested") or hits or count or t.get("gpu_model"))
+        kind = "GPU" if gpu else t.get("compute_type") or ("CPU" if count == 0 else None)
+        row = groups.setdefault((host, kind), {})
+        if kind != "GPU":
+            continue
+        partition = t.get("partition") or t.get("detail", "").split(" · ")[0]
+        model = short_model(
+            t.get("gpu_model") or (fallback.get(partition) if host == "bjmu" else None)
+        )
+        known = host_models.get(host, set())
+        if not model and host != "bjmu" and len(known) == 1:
+            model = next(iter(known))
+        if t["status"] == "queued" or (live and t["status"] in FINAL):
+            count = 0
+        if hits and (count is None or count == len(hits)):
+            for card, label in hits.items():
+                if (host, card) in counted:
+                    continue
+                counted.add((host, card))
+                label = label or model
+                if row.get(label, 0) is not None:
+                    row[label] = row.get(label, 0) + 1
+        elif count is None or row.get(model, 0) is None:
+            row[model] = None
+        else:
+            row[model] = row.get(model, 0) + count
+    return [
+        dict(device=h, type=kind, gpus=[dict(model=m, count=c) for m, c in cards.items()])
+        for (h, kind), cards in groups.items()
+    ]
+
+
+def prepare_reports(tasks, resources, display, archived_projects=()):
+    index = device_index(resources, display)
+    by_id = {t["id"]: t for t in tasks}
+    for t in tasks:
+        t["execution"] = hardware([t], index)
+    result = []
+    for r in reports().values():
+        members = [
+            by_id[i]
+            for i in r["members"]
+            if i in by_id
+            and not by_id[i].get("archived")
+            and by_id[i].get("project_id") not in archived_projects
+        ]
+        if len(members) >= 2:
+            result.append(
+                dict(r, members=[t["id"] for t in members], execution=hardware(members, index))
+            )
+    return result

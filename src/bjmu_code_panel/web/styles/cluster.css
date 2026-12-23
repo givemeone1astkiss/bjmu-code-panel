@@ -1,0 +1,188 @@
+.storage-block {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 48px;
+}
+.storage-block h2 {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.quota {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.quota.stale {
+  color: var(--muted);
+}
+.quota.stale .fill {
+  background: var(--muted);
+}
+.mini-track.missing {
+  opacity: 0.38;
+}
+.volume h3 {
+  font: 500 14px/1.6 var(--font);
+  color: var(--ink);
+}
+.volume {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.volume:only-of-type {
+  grid-column: 1/-1;
+}
+.quota {
+  margin-top: 8px;
+}
+.quota-label,
+.quota-meter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 1.6;
+}
+.quota-meter {
+  margin-top: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.quota-meter .track,
+.quota-meter .fill {
+  display: block;
+}
+.quota-meter .track {
+  height: 6px;
+  min-width: 40px;
+}
+.quota-label b {
+  font-weight: 500;
+}
+.quota.high:not(.stale) .fill {
+  background: var(--color-coral);
+}
+.quota.high:not(.stale) b {
+  color: #ac4141;
+}
+.dark .quota.high:not(.stale) b {
+  color: var(--color-coral);
+}
+#partitionNodes > .hardware {
+  min-width: 0;
+}
+.hardware .machine-name :is(h2, .alias) {
+  font: 500 var(--text-subheading) / var(--leading-subheading) var(--font);
+  letter-spacing: normal;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .hardware .machine-name :is(h2, .alias) {
+    font-size: 16px;
+  }
+}
+.hardware .usage b {
+  text-align: right;
+}
+#resources > .notice {
+  margin: 0 0 32px;
+}
+/* The space between physical nodes stays larger than the space between cards. */
+.partition .bars.grouped {
+  width: 148px;
+  max-width: 100%;
+  gap: 10px;
+  flex: 0 1 148px;
+}
+.gpu-node {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  flex: 0 1 auto;
+}
+.gpu-node .mini-track {
+  flex: 0 1 6px;
+}
+.partition .g-read .small-only,
+.partition .gpu-mean {
+  flex: none;
+}
+.partition .g-read {
+  padding-right: 8px;
+}
+
+@media (min-width: 701px) {
+  .partitions .stat-grid {
+    grid-template-columns: 21% 9% 19% 26% 12% 10% 3%;
+  }
+}
+@media (min-width: 701px) and (max-width: 980px) {
+  .partitions .stat-grid {
+    grid-template-columns: 20% 9% 17% 28% 12% 12% 2%;
+  }
+}
+@media (max-width: 980px) {
+  .partition .bars.grouped {
+    gap: 8px;
+    flex-basis: 132px;
+  }
+  .gpu-node {
+    gap: 2px;
+  }
+}
+@media (max-width: 970px) {
+  .storage-block {
+    column-gap: 32px;
+  }
+}
+@media (max-width: 700px) {
+  .stat.partition {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .partition .part-count {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .partition .stat-value.gpu-alloc {
+    grid-column: 2/4;
+    grid-row: 4;
+    text-align: right;
+  }
+  .partition .stat-value .small-only {
+    display: inline;
+    margin-right: 4px;
+  }
+  .partition .g-read {
+    padding-right: 0;
+  }
+  .partition .bars.grouped {
+    max-width: 148px;
+    flex-basis: 148px;
+  }
+  .gpu-node .mini-track {
+    height: 20px;
+  }
+  .cluster-panel {
+    padding: 24px;
+  }
+  .storage-block {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .cluster-panel h2 {
+    font-size: 16px;
+  }
+}
+@media (max-width: 430px) {
+  .cluster-panel,
+  .sheet.hardware {
+    padding: 24px 20px;
+  }
+  .quota-meter {
+    gap: 8px;
+  }
+  .quota-label > span {
+    overflow-wrap: anywhere;
+  }
+}

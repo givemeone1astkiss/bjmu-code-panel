@@ -1,0 +1,247 @@
+/* Device tables share the same row rhythm and compact in-cell meters. */
+.invisible-user {
+  color: #666;
+}
+.dark .invisible-user {
+  color: #999;
+}
+.gpu-list,
+.node-list {
+  margin-top: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.gpu-row,
+.node-row {
+  display: grid;
+  align-items: center;
+  color: var(--text);
+  font-size: 14px;
+  min-height: 56px;
+}
+.gpu-row {
+  grid-template-columns: 8% 15% 15% 18% 12% 13% 19%;
+}
+.node-row {
+  grid-template-columns: 12% 18% 22% 13% 14% 21%;
+}
+@media (min-width: 801px) {
+  .compute-only .node-row {
+    grid-template-columns: 18% 27% minmax(0, 1fr) 18%;
+  }
+  .compute-only .node-row.titles > :last-child,
+  .compute-only .run-grid > .run-time {
+    text-align: right;
+    padding-right: 0;
+  }
+}
+.gpu-row > *,
+.node-row > * {
+  min-width: 0;
+  padding: 8px 12px 8px 0;
+  overflow-wrap: anywhere;
+}
+.gpu-row > :last-child,
+.node-row > :last-child {
+  padding-right: 0;
+}
+.gpu-row.titles,
+.node-row.titles {
+  min-height: 40px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.gpu-row .gpu-id,
+.node-row b {
+  font-weight: 500;
+  color: var(--ink);
+}
+/* Shared row tracks keep each user, task and duration together even when labels wrap. */
+.hardware .run-grid {
+  display: grid;
+  grid-column: span 3;
+  grid-template-columns: subgrid;
+  grid-template-rows: repeat(var(--lines), auto);
+  row-gap: 4px;
+  line-height: 20px;
+  padding-inline: 0;
+  font-size: 13px;
+}
+.run-grid > [role='cell'] {
+  display: grid;
+  grid-row: 1/-1;
+  grid-template-rows: subgrid;
+  align-items: start;
+  min-width: 0;
+  padding-right: 12px;
+}
+.run-grid > [role='cell'] > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.table-meter {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding-right: 24px;
+  font-size: 14px;
+}
+.table-meter .track,
+.table-meter .fill {
+  display: block;
+}
+.table-meter .track {
+  height: 6px;
+  width: 100%;
+}
+.table-meter .meter-value {
+  color: var(--ink);
+  white-space: nowrap;
+}
+.servers .summary-meter {
+  padding-right: clamp(12px, 2.3vw, 32px);
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.servers .summary-meter .track {
+  height: 6px;
+}
+.servers .summary-meter .fill {
+  background: var(--brand);
+}
+.meter-label {
+  display: none;
+}
+.hardware:not(.lost) .vram .fill {
+  background: var(--color-mint);
+  opacity: 1;
+}
+.hardware .notice {
+  margin-top: 16px;
+}
+@media (max-width: 1024px) {
+  .gpu-row,
+  .node-row,
+  .hardware .run-grid,
+  .table-meter {
+    font-size: 12px;
+  }
+  .gpu-row > *,
+  .node-row > * {
+    padding-right: 8px;
+  }
+  .table-meter {
+    padding-right: 16px;
+  }
+  .gpu-row {
+    grid-template-columns: 8% 14% 15% 17% 13% 12% 21%;
+  }
+  .run-grid > [role='cell'] {
+    padding-right: 8px;
+  }
+  .node-row {
+    grid-template-columns: 11% 18% 20% 14% 14% 23%;
+  }
+}
+@media (max-width: 800px) {
+  .gpu-row.titles,
+  .node-row.titles {
+    display: none;
+  }
+  .gpu-row,
+  .node-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    column-gap: 16px;
+    row-gap: 8px;
+    padding: 16px 0;
+    align-items: start;
+  }
+  .gpu-row > *,
+  .node-row > * {
+    padding: 0;
+  }
+  .gpu-id,
+  .gpu-model,
+  .node-row b {
+    font-size: 14px;
+  }
+  .gpu-model,
+  .run-time {
+    text-align: right;
+  }
+  .node-row b {
+    grid-column: 1/-1;
+  }
+  .hardware .run-grid {
+    grid-column: 1/-1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) max-content;
+    grid-template-rows: auto repeat(var(--lines), auto);
+    column-gap: 12px;
+    line-height: 18px;
+    row-gap: 6px;
+  }
+  .run-grid > [role='cell'] {
+    padding: 0;
+  }
+  .run-grid > [role='cell']:before {
+    content: attr(data-label);
+    color: var(--muted);
+  }
+  .run-grid > .run-time {
+    min-width: 62px;
+  }
+  .node-row > .cpu-memory {
+    margin-top: 4px;
+  }
+  .meter-label {
+    display: block;
+    color: var(--muted);
+  }
+  .table-meter {
+    margin: 4px 0;
+    gap: 4px;
+  }
+  .table-meter .track {
+    margin-top: 2px;
+  }
+  .table-meter .meter-value {
+    white-space: normal;
+  }
+}
+@media (max-width: 380px) {
+  .gpu-row,
+  .node-row {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr);
+    column-gap: 12px;
+  }
+  .gpu-model {
+    font-size: 12px;
+  }
+}
+@media (min-width: 701px) {
+  .servers .meter-label {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .servers .stat {
+    column-gap: 16px;
+  }
+  .servers .summary-meter {
+    padding: 0;
+    gap: 4px;
+    margin: 0;
+  }
+  .servers .summary-meter .meter-label {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 360px) {
+  .servers .stat {
+    column-gap: 10px;
+  }
+}

@@ -1,0 +1,565 @@
+@media (max-width: 1050px) {
+  .top-in {
+    gap: 16px;
+  }
+  .clock {
+    display: none;
+  }
+  nav {
+    gap: 0;
+  }
+  .cardname strong {
+    font-size: 16px;
+  }
+  .dial {
+    right: 16px;
+    top: 64px;
+    width: 72px;
+    height: 72px;
+  }
+  .dial > span {
+    width: 40px;
+    height: 40px;
+  }
+  .card .subtitle {
+    font-size: 12px;
+  }
+  .tab {
+    padding: 10px 14px;
+  }
+  .bar {
+    row-gap: 16px;
+  }
+  .tools .search {
+    width: 176px;
+  }
+  .status,
+  .task .meta,
+  .duration,
+  .plat,
+  .metric {
+    font-size: 12px;
+  }
+  .progress {
+    width: 90%;
+  }
+}
+@media (max-width: 980px) {
+  .top-tools {
+    gap: 16px;
+  }
+  .brand {
+    gap: 12px;
+    font-size: 16px;
+  }
+  nav a {
+    padding: 10px 20px;
+  }
+  .card {
+    padding: 24px;
+    height: 176px;
+  }
+  .counts {
+    gap: 12px;
+  }
+  .counts b {
+    font-size: 20px;
+  }
+  .card .online {
+    font-size: 12px;
+  }
+  .dial {
+    width: 64px;
+    height: 64px;
+    top: 88px;
+    right: 20px;
+  }
+  .dial > span {
+    width: 40px;
+    height: 40px;
+  }
+  .meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tools .search {
+    width: 152px;
+  }
+  .brand svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .plat .ico {
+    display: none;
+  }
+  .res-tabs {
+    gap: 0;
+  }
+}
+@media (max-width: 880px) {
+  .top-in {
+    height: auto;
+    padding-top: 24px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-size: 20px;
+  }
+  nav {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0;
+    gap: 8px;
+  }
+  nav a {
+    padding: 10px 20px;
+  }
+  .tools {
+    width: 100%;
+  }
+  .tools .search {
+    flex: 1;
+    width: auto;
+  }
+  .bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #tabs {
+    width: 100%;
+    gap: 16px;
+    justify-content: flex-start;
+  }
+  .card {
+    padding: 24px;
+    height: 184px;
+  }
+  .cardname {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .dial {
+    top: 88px;
+    right: 16px;
+    width: 48px;
+    height: 48px;
+  }
+  .dial > span {
+    width: 32px;
+    height: 32px;
+  }
+  .dial > span .ico {
+    width: 16px;
+    height: 16px;
+  }
+  .counts {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .counts b {
+    font-size: 20px;
+  }
+  .counts span {
+    gap: 8px;
+  }
+  .task .meta {
+    max-width: 100%;
+  }
+
+  .schema-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .top-tools {
+    gap: 16px;
+  }
+  .wrap {
+    padding-inline: 24px;
+    width: 100%;
+  }
+  #cards {
+    grid-template-columns: 1fr;
+    gap: 32px;
+    margin-bottom: 64px;
+  }
+  .card {
+    grid-column: span 1;
+    width: 100%;
+    height: 144px;
+    padding: 24px;
+    align-items: flex-start;
+  }
+  .card .online {
+    display: inline-flex;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .cardname {
+    gap: 16px;
+  }
+  .cardname strong {
+    font-size: 16px;
+  }
+  .card .subtitle {
+    display: block;
+    margin-top: 8px;
+  }
+  .card .selected {
+    right: 12px;
+    top: 12px;
+  }
+  .counts {
+    flex-direction: row;
+    gap: 16px;
+  }
+  .card .counts span,
+  .card .counts span:first-child {
+    font-size: 12px;
+    gap: 8px;
+  }
+  .counts span:first-child:after,
+  .lost .counts span:first-child:after {
+    display: none;
+  }
+  .counts span:nth-child(3) {
+    display: inline-flex;
+  }
+  .dial {
+    width: 72px;
+    height: 72px;
+    top: 36px;
+    right: 24px;
+  }
+  .dial > span {
+    width: 40px;
+    height: 40px;
+  }
+  .dial > span .ico {
+    width: 20px;
+    height: 20px;
+  }
+  #tasks,
+  .sheet {
+    padding: 24px;
+  }
+  .bar {
+    gap: 16px;
+  }
+  #tabs {
+    gap: 6px;
+  }
+  .tools {
+    margin: 0;
+  }
+  .tab {
+    padding: 10px 14px;
+  }
+  .tab .num {
+    display: inline-flex;
+    font-size: 12px;
+  }
+  #rows {
+    margin-top: 16px;
+  }
+  .cols.row {
+    padding: 18px 16px;
+    gap: 12px;
+  }
+  .row .task {
+    grid-area: task;
+    gap: 4px;
+  }
+  .row .status {
+    font-size: 12px;
+  }
+
+  .platform {
+    grid-area: platform;
+  }
+  .duration {
+    display: block;
+    grid-area: duration;
+  }
+
+  .row:hover,
+  .row:focus-within {
+    box-shadow: none;
+  }
+  .progress {
+    width: 100%;
+    max-width: none;
+  }
+  #tableHead {
+    display: none;
+  }
+  .row .duration,
+  .mob,
+  .row .plat {
+    font-size: 12px;
+  }
+
+  .mob {
+    display: inline;
+  }
+
+  .machine-name {
+    gap: 8px;
+  }
+  .res-tabs {
+    max-width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .choice {
+    font-size: 12px;
+    padding: 10px 18px;
+  }
+  .meters,
+  .meters.duo {
+    gap: 24px;
+  }
+  .section-title {
+    margin-top: 48px;
+  }
+  .schema-grid {
+    gap: 16px;
+  }
+  .sheet .hpair,
+  .how {
+    gap: 16px;
+  }
+}
+@media (max-width: 520px) {
+  .top-in {
+    gap: 24px;
+  }
+  .brand {
+    font-size: 16px;
+    gap: 8px;
+  }
+  .mark {
+    width: 32px;
+    height: 32px;
+  }
+  .mark .ico {
+    width: 20px;
+    height: 20px;
+  }
+  .top-tools {
+    gap: 16px;
+  }
+  .top-tools .ib {
+    width: 32px;
+    height: 32px;
+  }
+
+  nav {
+    gap: 8px;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+  }
+  nav a {
+    flex: 1;
+    font-size: 14px;
+    padding: 12px 20px;
+  }
+  nav a .ico {
+    display: none;
+  }
+  main {
+    padding-top: 32px;
+  }
+  #tasks {
+    padding: 24px 20px;
+  }
+  #tabs {
+    gap: 4px;
+    justify-content: flex-start;
+  }
+  .tab {
+    font-size: 12px;
+    gap: 6px;
+    padding: 10px 14px;
+    min-height: 40px;
+  }
+  .cols.row {
+    column-gap: 8px;
+  }
+  .row .task .open-name {
+    font-size: 14px;
+  }
+
+  .cardname strong {
+    font-size: 16px;
+  }
+  .counts span b {
+    font-size: 20px;
+  }
+  .meters,
+  .meters.duo {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .hardware > .hpair {
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .hardware h2,
+  .sheet h2 {
+    font-size: 16px;
+  }
+  .res-tabs {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .choice {
+    padding: 10px 14px;
+    flex: auto;
+    white-space: nowrap;
+  }
+  .modal-in,
+  #detail {
+    padding: 16px 24px 32px;
+  }
+  .pane-head {
+    padding: 24px;
+  }
+  .metrics {
+    gap: 8px;
+  }
+  .metrics b {
+    font-size: 14px;
+  }
+  .actions .btn {
+    padding: 0 12px;
+  }
+  .fields {
+    gap: 16px;
+  }
+  .logs {
+    font-size: 12px;
+    padding: 16px;
+    overflow-wrap: anywhere;
+  }
+  .sheet .hpair {
+    flex-wrap: wrap;
+  }
+  .sheet .hpair .btn {
+    font-size: 12px;
+    height: 40px;
+  }
+  .how {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .how > svg {
+    transform: rotate(90deg);
+    align-self: center;
+  }
+  .how span {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (max-width: 380px) {
+  .wrap {
+    padding-inline: 16px;
+  }
+  .top-tools {
+    gap: 12px;
+  }
+  .brand {
+    font-size: 14px;
+  }
+
+  .choice .ico {
+    display: none;
+  }
+  nav a {
+    font-size: 12px;
+  }
+  .tab {
+    padding-inline: 13px;
+  }
+  .res-tabs {
+    gap: 2px;
+  }
+  .dial {
+    width: 56px;
+    height: 56px;
+    top: 44px;
+    right: 16px;
+  }
+  .dial > span {
+    width: 32px;
+    height: 32px;
+  }
+  .cardname {
+    gap: 8px;
+  }
+
+  .card .counts span {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .card {
+    padding: 24px 16px;
+  }
+}
+.config-note,
+.storage-block h2,
+.notice {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+nav,
+.res-tabs {
+  min-width: 0;
+  max-width: 100%;
+}
+nav a,
+.res-tabs .choice {
+  min-width: 0;
+  flex-shrink: 1;
+}
+nav a span:last-child,
+.res-tabs .choice span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 430px) {
+  .top-in {
+    column-gap: 8px;
+  }
+  .top-tools {
+    gap: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .top-tools {
+    gap: 8px;
+  }
+}
+@media (max-width: 330px) {
+  .top-tools {
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+  .card:hover {
+    transform: none;
+  }
+}

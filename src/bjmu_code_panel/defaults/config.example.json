@@ -1,0 +1,22 @@
+{
+  # 首次初始化时复制为本地 config.json，已有文件不会被覆盖。
+  # 服务仅监听本机。修改端口或 WSL 发行版前请先停止服务。
+  "port": 8765,
+  "wsl": "Ubuntu",
+  "pageRefreshSeconds": 5,
+
+  # Laptop 只从指定的 WSL 发行版采集。
+  "local": {
+    "intervalSeconds": 5
+  },
+
+  # 首项是主登录节点。节点与配额只在本地运行时查询。
+  "bjmu": {
+    "enabled": true,
+    "intervalSeconds": 60,
+    "loginNodes": ["login01", "login02", "login03", "login04", "login05", "login06", "login07"],
+    "loginScanSeconds": 300,
+    "lustreMounts": ["/lustre1", "/lustre2"],
+    "quotaWarningPercent": 90
+  }
+}
