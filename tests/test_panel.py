@@ -186,6 +186,46 @@ assert records.read(records.taskpath('pid'))['started']==now-1000
 """,
         )
 
+    def test_agent_checks_survive_scheduler_and_pid_samples(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+import time
+from bjmu_code_panel import collect, records
+now=int(time.time())
+def show(uid):
+    return records.read(records.taskpath(uid))
+def poll(state, start=None, elapsed=0):
+    row=dict(state=state,part='cpu',request='None',reason='',start=start,elapsed=elapsed)
+    collect.reconcile_jobs({'42':row},{'42':show('job')})
+    return show('job')
+records.edit('job',dict(name='Test',description='Test',platform='bjmu',ref='42',
+    status='queued',slurm=True,etd_at=now+600),create=True)
+assert poll('PENDING')['etd_at']==now+600
+records.edit('job',dict(etd_at=now+300,note='Updated reservation'))
+assert poll('PENDING',now+900)['etd_at']==now+300
+records.edit('job',dict(etd_at=None))
+assert poll('PENDING')['etd_at'] is None
+assert poll('PENDING',now+500)['etd_at']==now+500
+records.edit('job',dict(status='running',started=now-90,eta_at=now+120))
+run=poll('RUNNING',now-3600,3600)
+assert run['started']==now-90 and run['eta_at']==now+120 and run['etd_at'] is None
+assert run['started_source']=='agent' and abs(run['elapsed_s']-90)<3
+records.edit('job',dict(started=now-100,eta_at=now+150))
+assert poll('RUNNING',None,3600)['started']==now-100
+reset=poll('REQUEUED',now+240)
+assert reset['started'] is None and reset['started_source'] is None
+assert reset['etd_at']==now+240 and reset['eta_at'] is None
+assert poll('RUNNING',now-20,20)['started']==now-20
+for uid,platform in (('laptop','local'),('remote','ssh01')):
+    task=records.edit(uid,dict(name='Test',description='Test',platform=platform,
+        pid=45,watch_pid=True,started=now-10,eta_at=now+500),create=True)
+    collect.reconcile_proc({'45':'worker'},[task],{'45':now-200})
+    assert show(uid)['started']==now-10 and show(uid)['eta_at']==now+500
+""",
+        )
+
     def test_completed_job_times_are_cached_without_editing_archives(self):
         self.cli("init")
         self.invoke(

@@ -340,17 +340,26 @@ def reconcile_jobs(jobs, tracked):
         now = time.time()
         start = r.get("start")
         if state == "queued":
-            # A queue prediction must never count as running time.
-            patch["etd_at"] = start if start and start > now + 1 else None
+            # An agent may have checked a reservation or a dependency outside Slurm.
+            if old.get("etd_source") != "agent" or (old.get("etd_at") or 0) <= now:
+                patch["etd_at"] = start if start and start > now + 1 else None
         elif state == "running" or state in FINAL:
             end = r.get("end")
             if state in FINAL and end and 0 < end <= now:
                 patch["ended"] = end
-            if start and 0 < start <= patch.get("ended", now):
+            # The verified workload start can differ from allocation or launcher time.
+            boundary = patch.get("ended", now)
+            if (
+                old.get("started_source") == "agent"
+                and old.get("started")
+                and old["started"] <= boundary
+            ):
+                patch["elapsed_s"] = round(boundary - old["started"], 3)
+            elif start and 0 < start <= boundary:
                 patch["started"] = start
             elif r["elapsed"] > 0 and (state == "running" or "ended" in patch):
                 # A run may be attached hours after launch. Keep a stable fallback.
-                inferred = patch.get("ended", now) - r["elapsed"]
+                inferred = boundary - r["elapsed"]
                 if not old["started"] or inferred < old["started"] - 3:
                     patch["started"] = inferred
         if r.get("part"):
@@ -390,7 +399,12 @@ def reconcile_proc(values, tracked, starts=None):
         else:
             patch.update(identity=ident, status="running", reason="")
             start = (starts or {}).get(str(t["pid"]))
-            if start and 0 < start <= time.time() and start != t.get("started"):
+            if (
+                start
+                and 0 < start <= time.time()
+                and start != t.get("started")
+                and t.get("started_source") != "agent"
+            ):
                 patch["started"] = start
         try:
             edit(t["id"], patch, "PID", expected=t["revision"])

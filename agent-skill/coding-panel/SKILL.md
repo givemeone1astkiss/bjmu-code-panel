@@ -1,6 +1,6 @@
 ---
 name: coding-panel
-description: 在 Coding Panel 中筛选、挂载和监视已确认的长周期计算与传输，维护 Task 运行日志和 Project 决策记录。查找并复用共享模型和数据集，用户确认后才持久化和登记。仅按用户明确要求在 Doc 撰写或修改文档。短期测试和简单任务不纳入监督。
+description: 在 Coding Panel 中筛选、挂载和监视已确认的长周期计算与传输，维护 Task 运行日志和 Project 决策记录。查找并复用共享模型和数据集，用户确认后才持久化和登记。仅按用户明确要求在 Doc 撰写或修改文档。短期测试和简单任务不纳入监督。提交时主动查询 ETD，排队期间持续复核 ETD，首次发现正式运行时立即核实 ATD 并更新 ETA。
 ---
 
 # Coding Panel Skill
@@ -24,6 +24,7 @@ description: 在 Coding Panel 中筛选、挂载和监视已确认的长周期�
 1. 在 Windows PowerShell 将 `$panelRoot` 设为含 `panel.py` 的仓库根目录。随附版从 `agent-skill/coding-panel/` 向上两级即可定位。首次使用按 [README](../../README.md) 完成初始化。保留任务工作目录，用绝对路径调用 CLI。
 2. 查项目和任务。按项目、设备、作业号或进程身份查重。已有记录用 `show TASK_ID` 核对，同一次运行沿用原 ID。独立重跑另建记录，保留历史和归档状态。
 3. 确认实际作业号或主进程后立即登记。首次挂载会创建项目和任务目录。保存返回的 `id`、`archive`、`log` 和 `progress`，后续更新使用同一 ID。
+4. Agent 必须根据任务实际运行环境自主查询并更新原记录。提交时主动查询 ETD，排队期间持续复核 ETD，首次发现正式运行时立即核实 ATD 并更新 ETA。直接启动或接管正在运行的任务，立即执行开工核验。按下方「开始与完成时间」逐项执行。
 
 ```powershell
 $panel = Join-Path $panelRoot 'panel.py'
@@ -37,16 +38,16 @@ python -B $panel start
 | --- | --- |
 | 项目与名称 | `--project` 用实际项目名。`--name` 用简短英文任务名，省略项目前缀。 |
 | 任务说明 | Agent 主动填写 `--description`。用一两句英文说明目标、处理范围和预期产物。 |
-| 设备与身份 | Laptop 用 `local` 和 WSL 主进程 PID。SSH 用 `ssh.servers` 的具体主机键和远端 PID。BJMU HPC 用 `bjmu`、`--slurm` 和 `--ref 作业号`。 |
+| 设备与身份 | Laptop 用 `local` 和 WSL 主进程 PID。SSH 用 `ssh.servers` 的具体主机键和远端主进程 PID。SSH 上尚未启动的队列任务用 `--ref` 保存真实队列标识，开工后在原记录注明实际 PID。BJMU HPC 的 Slurm 作业用 `bjmu`、`--slurm` 和 `--ref 作业号`。 |
 | 计算资源 | CPU 只填 `--type CPU`。GPU 填 `--type GPU`、`--gpu-model`、`--gpus`。型号和卡数以实际分配为准。挂载 PID 或 Slurm 作业时若尚未核实，先省略未知项，确认后补齐。 |
 | 状态与位置 | 排队填 `queued`，已运行填 `running`。记录程序日志和输出所在的设备与路径。申请卡数不等于实际占用，排队时间不计入计算用时。 |
 
-下列示例中的项目、编号、路径和指标均为示意，请按实际运行替换。默认启用 Laptop 和 BJMU HPC。仅在用户配置了 SSH 主机时才使用 SSH 示例，将 `SSH_ID` 替换为 `ssh.servers` 中对应的键。WSL 和 SSH 挂载前核对进程启动时间、工作目录及输出，避免把共享账号下的其他任务挂进来。Slurm 提交后直接记录返回的作业号，同一编号复用 `slurm-作业号`。
+下列示例中的项目、编号、时间、路径和指标均为示意。将 `ATD_ISO`、`ETA_ISO` 替换为已核实的实际开始时间和预计完成时间，使用带时区的 ISO 8601 格式。默认启用 Laptop 和 BJMU HPC。仅在用户配置了 SSH 主机时才使用 SSH 示例，将 `SSH_ID` 替换为 `ssh.servers` 中对应的键。WSL 和 SSH 挂载前核对进程启动时间、工作目录及输出，避免把共享账号下的其他任务挂进来。Slurm 提交后直接记录返回的作业号，同一编号复用 `slurm-作业号`。
 
 ```powershell
-python -B $panel agent register --project "Study" --name "Preprocess full dataset" --description "Tokenize the full corpus and save all shards." --platform local --type CPU --watch-pid 12345 --status running --note "WSL /runs/prep/train.log and /runs/prep/shards/"
-python -B $panel agent register --project "Study" --name "Train baseline" --description "Train for 20 epochs and save validation checkpoints." --platform SSH_ID --type GPU --gpu-model A100 --gpus 2 --watch-pid 23456 --status running --note "SSH_ID /runs/base/train.log and /runs/base/checkpoints/"
-python -B $panel agent register --project "Study" --name "Evaluate all folds" --description "Evaluate all folds and export per-sample scores." --platform bjmu --slurm --ref 34567 --status queued --note "BJMU HPC /lustre1/study/eval/"
+python -B $panel agent register --project "Study" --name "Preprocess full dataset" --description "Tokenize the full corpus and save all shards." --platform local --type CPU --watch-pid 12345 --status running --started ATD_ISO --remaining-s 1800 --note "WSL /runs/prep/train.log and /runs/prep/shards/. Start verified, ETA from recent throughput."
+python -B $panel agent register --project "Study" --name "Train baseline" --description "Train for 20 epochs and save validation checkpoints." --platform SSH_ID --type GPU --gpu-model A100 --gpus 2 --watch-pid 23456 --status running --started ATD_ISO --eta ETA_ISO --note "SSH_ID /runs/base/train.log and /runs/base/checkpoints/. Start verified, ETA from a comparable run."
+python -B $panel agent register --project "Study" --name "Evaluate all folds" --description "Evaluate all folds and export per-sample scores." --platform bjmu --slurm --ref 34567 --status queued --etd unknown --note "BJMU HPC /lustre1/study/eval/ | Queue checked, dependency pending. Recheck at next poll."
 ```
 
 本地长程命令也可由 Agent 选择用 `run` 包装启动，避免再用 PID 重复挂载。后台运行在 `--` 前加 `--detach`，让程序自行保存输出。多台机器合作时每次独立运行各有档案，需要合并展示再用 `report`。修改汇报复用同一汇报 ID，`ungroup` 保留成员。
@@ -79,9 +80,28 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 
 ### 开始与完成时间
 
-ETD / ATD 显示预计或实际开始时间，ETA / ATA 显示预计或实际结束时间。排队任务优先使用调度器的预计开始时间。手动维护的排队任务只有在有可靠依据时才用 `--etd` 填写带时区的 ISO 时间，失效时用 `--etd unknown`。接管正在运行的任务时优先核实 Slurm 或进程启动时间，必要时用 `--started` 填入真实开始时刻。不要把提交、挂载或检查时间当成开始时间。
+**由 Agent 主动查询、判断并写回。** 按任务实际运行环境选择可核验的证据，不规定工具顺序，无需优先使用 Slurm。面板自动采样只作补充。合并汇报时逐个维护真实任务。
 
-每次实际检查都重新评估 ETA。用近期稳定速度计算剩余秒数，即剩余工作量除以每秒处理量，再计入已知的收尾耗时。提交 `--remaining-s` 或带时区的 `--eta`。排队时不预测，速度失效或无法估计时用 `--eta unknown` 清除过期估计。
+1. **提交时主动查询 ETD（预计开始时间）。** 获得作业号或队列标识后，在提交当轮立即查询实际状态。仍在排队就登记或更新 `queued`，有可靠预计时间时填 `--etd`。查不到就用 `--etd unknown`，写明等待原因、查询依据和下次复核安排。立即开跑的任务直接执行第 3 步。
+2. **排队期间持续复核 ETD。** 按约定的监视频率，每次检查都重新查询。依赖完成、资源释放、队列变动或原估计到期时及时复查。预计时间变化就更新，同一估计仍有效也记录复核结果。依据失效时清除旧 ETD。排队时间不计入运行耗时，排队期间不填 ETA。
+3. **首次发现正式运行时立即核实 ATD（实际开始时间）并更新 ETA（预计完成时间）。** 同一次检查中核对运行身份和真实开工时刻，用 `--status running --started` 与 `--eta` 或 `--remaining-s` 一次写回原任务，ETD 随状态转换清除。直接启动、接管已运行任务、重新排队后再次开工均执行这一步。即使面板已显示 running，也必须核验。不得将提交、挂载、轮询或连接建立时间当成 ATD。
+4. **运行期间每次检查都更新 ETA。** 首次估时可参考同设备同规模历史耗时或已完成批次，之后用剩余工作量除以近期稳定速度，再加收尾耗时。首次开工时若暂时无法可靠估时，立即写入已核实的 ATD 和 `--eta unknown`，注明原因，在首批有效样本出现时补算。之后估计失效也要及时清除。结束时核对实际结束时间（ATA）及产物。
+
+**按环境选取证据**
+
+- **SSH 服务器、WSL、本机**　排队时查对应的队列、任务管理器、前置任务及资源释放计划。运行时核对目标机器上的实际计算进程、工作目录、启动记录和程序日志。SSH 客户端连接时间、常驻服务或等待脚本的启动时间不能代表计算开工。
+- **HPC**　按实际作业号或数组元素查队列、依赖、预约、作业记录、提交脚本的执行日志或计算程序的启动日志。集群使用 Slurm 时可查 `squeue`、`scontrol` 或 `sacct`。若资源分配早于计算启动，核实实际任务的时间边界并记录依据。
+
+先对齐时区和运行身份。信息冲突时查第二项证据，按实际任务核定。无法核实 ATD 时写明待核实原因、换用其他来源并及时复查，不编造时间。每次用 `--note` 记录关键依据、结果和下一次检查时机，随后用 `show TASK_ID` 回读状态及 `etd_at`、`started`、`eta_at`。若期间状态变化，按最新状态续记，禁止重复建档。
+
+下列命令演示同一任务从排队到开工。按实际状态选择，替换任务 ID 和时间占位符。所有时间都用带时区的 ISO 8601 格式。
+
+```powershell
+python -B $panel agent update TASK_ID --etd ETD_ISO --note "Queue estimate verified. Recheck when the dependency finishes."
+python -B $panel agent update TASK_ID --etd unknown --note "Reservation withdrawn. Recheck at the next queue poll."
+python -B $panel agent update TASK_ID --status running --started ATD_ISO --eta ETA_ISO --note "Start verified in the worker log. Recheck ETA after the first batch."
+python -B $panel agent show TASK_ID
+```
 
 只有可计量时才填 `--current`、`--total`、`--unit` 和 `--rate-per-s`。Worktop 和 Details 共用时间进度条，按实际开始时间、当前时间和预计完成时间计算。完成后显示 100%。工作量和速率用于日志与估时。不要用阶段数、GPU 利用率或作业时限代替进度。程序可原子更新返回的本机 `progress` 文件。远端无法写入时，由 Agent 核对远端日志后在本机更新。
 

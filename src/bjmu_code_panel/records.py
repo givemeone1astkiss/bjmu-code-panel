@@ -466,12 +466,16 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
                 raise ValueError("Expected start must be a future time for a queued task")
             if t["status"] != "queued" or (t.get("etd_at") or 0) <= now:
                 t["etd_at"] = None
+                t["etd_source"] = None
+            elif "etd_at" in patch:
+                t["etd_source"] = actor.lower()
             if patch.get("started") is not None and (
                 t["status"] == "queued" or not 0 < t["started"] <= now
             ):
                 raise ValueError("Actual start must be a past time for a task that has started")
             if t["status"] == "queued" and t.get("slurm_state") != "SUSPENDED":
                 t["started"] = None
+                t["started_source"] = None
                 t["elapsed_s"] = 0
             elif "elapsed_s" not in patch and patch.get("started") is not None:
                 t["elapsed_s"] = round((t.get("ended") or now) - t["started"], 3)
@@ -479,6 +483,8 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
                 t["elapsed_s"] = round(t["elapsed_s"] + max(0, now - prev["elapsed_at"]), 3)
             t["elapsed_at"] = now
             t["updated"] = now
+            if patch.get("started") is not None:
+                t["started_source"] = actor.lower()
             if t["status"] == "running" and not t["started"]:
                 t["started"] = now - t["elapsed_s"]
             if t["status"] in FINAL and not t["ended"]:
@@ -527,7 +533,9 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
             "gpu_model",
             "partition",
             "etd_at",
+            "etd_source",
             "started",
+            "started_source",
             "eta_at",
             "eta_source",
         )
