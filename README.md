@@ -26,21 +26,21 @@ wsl --list --verbose
 
 ### 2. 在 WSL 中安装 BJMU 连接工具
 
-BJMU HPC 需要已获授权的集群账号、Windows 端校园 VPN、WSL 中可用的 VPN 路由和 **`bhc` 连接器**。`bhc` 来自单独提供的 `bjmu-hpc` 工具包。仓库不分发连接器、账号、密钥、验证码或 VPN 配置。
+BJMU HPC 需要已获授权的集群账号、Windows 端校园 VPN、WSL 中可用的 VPN 路由和 [BJMU HPC Connector（BHC）](https://github.com/givemeone1astkiss/bjmu-hpc-connector)。连接器在 WSL 中提供 `bhc` 命令，需要 Python 3.10 或更高版本。仅使用 Laptop 时可跳过本节，在初始化后将本地配置的 `bjmu.enabled` 设为 `false`。
 
-在 Ubuntu 终端安装基础依赖。连接器还需要 `gopass` 和适用的 GPG 凭据，请按照所在团队的接入说明完成安装和个人认证配置。
+已有可用的 `bhc` 时可直接进行连接验证。首次安装时，在 Ubuntu 终端准备依赖并克隆连接器仓库。
 
 ```bash
 sudo apt update
-sudo apt install -y python3 openssh-client sshpass iproute2 gnupg
-```
-
-如果已有可用的 `bhc`，跳过下面的安装命令。否则进入受信任的 `bjmu-hpc` 工具包根目录，确认其中有 `scripts/bjmu_connect.py`，再执行以下命令。
-
-```bash
-install -Dm755 scripts/bjmu_connect.py "$HOME/.local/bin/bhc"
+sudo apt install -y python3 git openssh-client sshpass iproute2 gnupg pipx curl
+git clone https://github.com/givemeone1astkiss/bjmu-hpc-connector.git
+cd bjmu-hpc-connector
+pipx install .
+pipx ensurepath
 export PATH="$HOME/.local/bin:$PATH"
 ```
+
+请按照 [BHC 安装与认证说明](https://github.com/givemeone1astkiss/bjmu-hpc-connector#readme) 安装官方 `gopass`，配置个人 GPG、认证信息与 VPN。请勿将凭据、验证码或密钥写入面板配置或仓库。
 
 连好 VPN 后，在 WSL 中验证连接器。面板会在 WSL 的 `PATH` 和 `~/.local/bin/bhc` 中查找它。
 
@@ -51,8 +51,6 @@ bhc ssh -N 1
 ```
 
 确认 `VPN ready: yes` 且能进入首个登录节点后，退出手动会话。面板会自行建立只读采集会话。集群端使用 Python 3、`scontrol`、`squeue` 和 `sacct`。显卡与配额明细分别取决于 `gpuinfo` 和 `lfs quota` 的可用性。WSL 的 GPU 数据依赖 `nvidia-smi`。
-
-若暂时只使用 Laptop，可在本地配置中将 `bjmu.enabled` 设为 `false`，跳过 VPN 和 `bhc` 的配置。
 
 ### 3. 初始化面板
 
@@ -84,6 +82,17 @@ python panel.py open
 
 **默认端口为 8765。** 如果另一份面板已经占用它，请在新副本的 `config.json` 中选用其他空闲端口，再启动新副本。修改运行中实例的端口、WSL 发行版或日志路径前，先用原配置停止服务。后台启动日志默认为 `data/service.log`。
 
+## Coding Panel Skill
+
+仓库随附 [SKILL.md](agent-skill/coding-panel/SKILL.md) 和 [Agent 界面配置](agent-skill/coding-panel/agents/openai.yaml)。Skill 分为任务挂载、任务监视、持久资产复用与维护、文档撰写与交付四部分。只查看资源时无需安装 Skill。
+
+在仓库中使用时，可以直接告诉 Agent “请按 `agent-skill/coding-panel/SKILL.md` 跟踪这次长程任务”。跨项目调用时，向 Agent 指明本仓库的绝对路径，确保它使用同一份面板和档案。以下命令在仓库根目录运行，可用于核对项目和任务。
+
+```powershell
+python panel.py agent projects
+python panel.py agent list
+```
+
 ## 数据和配置
 
 - `config.json` 支持 `#` 注释。网页和 Laptop 默认每 5 秒更新，集群采样周期为 60 秒，登录节点巡检周期为 300 秒。
@@ -97,6 +106,9 @@ python panel.py open
 bjmu-code-panel/
 ├── panel.py                         # 源码启动入口
 ├── pyproject.toml                   # Python 包和工具配置
+├── agent-skill/coding-panel/        # Agent 作业规范与界面配置
+│   ├── SKILL.md
+│   └── agents/openai.yaml
 ├── src/bjmu_code_panel/
 │   ├── cli.py、runtime.py           # 命令入口与后台进程
 │   ├── server.py、build.py          # 本地 HTTP 服务与前端构建
