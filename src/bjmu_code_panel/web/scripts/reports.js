@@ -74,16 +74,6 @@ function assembleReports(reports, now) {
     reportTasks.push(task);
   }
 }
-function reportMembers(t) {
-  if (!t.members) return '';
-  return `<section class="detail-block"><h3>Tasks</h3>${t.members
-    .map(
-      (m) => `<div class="journal-task member">
-  <button type="button" class="textbtn" data-action="details" data-key="${esc(m.key)}">${esc(m.name)}</button>
-  <span class="sub">${esc(systems[m.p].name)}</span>${stateTag(stateOf(m))}</div>`,
-    )
-    .join('')}</section>`;
-}
 function deviceLabel(id) {
   const name = hostName(id);
   return isSSH(id) && name !== id ? name + ' · ' + id : name;

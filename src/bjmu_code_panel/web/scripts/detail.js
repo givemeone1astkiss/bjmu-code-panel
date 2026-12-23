@@ -74,7 +74,6 @@ function updateDetail() {
  </div>
  ${statusNote ? `<div class="notice ${t.status === 'failed' ? 'error' : t.off ? '' : 'plain'}">${ic(t.status === 'failed' ? 'alert' : 'info', 16)}<span>${esc(statusNote)}</span></div>` : ''}
  <div class="prog ${stateOf(t)}" id="detailProgress" hidden></div>
- ${reportMembers(t)}
  <section class="detail-block"><h3>Recent Activity</h3>
  ${logs.length ? `<pre class="logs">${esc(logs.join('\n'))}</pre>` : '<p class="muted sub">No activity yet</p>'}</section>
  <div class="line actions">

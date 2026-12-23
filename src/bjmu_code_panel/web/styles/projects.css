@@ -268,17 +268,6 @@
 .journal-task .status {
   flex: none;
 }
-.journal-task.member {
-  padding: 6px 0;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.journal-task.member button {
-  flex: 1;
-  min-width: 90px;
-  justify-content: flex-start;
-  text-align: left;
-}
 .workspace .row .plat + .plat {
   margin-top: 6px;
 }
