@@ -1,48 +1,83 @@
-# BJMU Code Panel
+<h1 align="center">BJMU Code Panel</h1>
 
-在 Windows 上运行的本地计算面板，用浏览器查看 **BJMU HPC** 和 **Laptop（WSL）** 的实时状态。面板只监听本机回环地址，数据保存在本地。首次启动没有项目、任务、文档、数据集、模型或 SSH 主机。
+<p align="center">
+  <strong>在一个浏览器窗口里查看 BJMU HPC、SSH 服务器和 WSL，按项目跟踪长周期计算任务。</strong>
+</p>
 
-| 页面 | 功能 |
-| --- | --- |
-| Resources | 按分区查看 Slurm 节点、显卡、占用用户、作业用时和 Lustre 配额。Laptop 展示 WSL 内的资源和计算进程。 |
-| Worktop | 按项目跟踪由 Agent 明确登记的任务，查看进度、预计完成时间、实际结束时间和运行日志。 |
-| Assets | 查询和维护可复用的模型与数据集位置。 |
-| Doc | 阅读项目下的 HTML 文档，支持本地图片、图表和交互脚本。 |
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#平台接入">平台接入</a> ·
+  <a href="#运行截图">运行截图</a> ·
+  <a href="#命令行">命令行</a> ·
+  <a href="agent-skill/coding-panel/SKILL.md">Agent Skill</a> ·
+  <a href="#开发">开发</a>
+</p>
 
-## 安装
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/worktop-dark.png">
+  <img src="docs/images/worktop.png" width="100%" alt="Worktop 按项目列出分布在集群、SSH 服务器与本机的任务，展示运行状态、时间进度和完成时间">
+</picture>
 
-### 1. 准备 Windows 和 WSL
+<p align="center"><sub>Worktop · 运行中的任务显示预计完成时间，结束后显示实际完成时间。所有截图均来自使用示例数据的独立实例。</sub></p>
 
-Windows 端需要 **Python 3.10 或更高版本**、WSL 2 和现代浏览器。默认发行版为 Ubuntu。面板使用 Python 标准库，源代码模式无需安装第三方 Python 包、Node.js 或数据库。
+一次实验可以在 WSL 预处理数据，在集群训练，再到 SSH 服务器评测。**Resources** 展示每台设备的占用情况，**Worktop** 把分散的任务放回同一个项目。Agent 可以从命令行读取同一份资源快照，按项目接续上次的运行记录。
 
-在 PowerShell 中检查环境。
+## 快速开始
+
+在 **Windows** 上运行，准备好 **Python 3.10+**、**WSL 2** 和现代浏览器。WSL 发行版需要提供 `python3`，默认使用 Ubuntu。源码运行只用 Python 标准库。
+
+在 PowerShell 中克隆仓库并生成本地配置。
 
 ```powershell
-python --version
-wsl --list --verbose
+git clone https://github.com/givemeone1astkiss/bjmu-code-panel.git
+cd bjmu-code-panel
+python panel.py init
 ```
 
-若尚未安装 WSL，在管理员 PowerShell 中运行 `wsl --install -d Ubuntu`，按提示重启并完成 Ubuntu 用户初始化。已安装其他发行版时，可在下一步初始化面板后将 `config.json` 的 `wsl` 改为实际发行版名称。
+**首次启动前选择平台。** 已配置 [BJMU HPC Connector](https://github.com/givemeone1astkiss/bjmu-hpc-connector) 和 VPN 时，可保留默认设置。只用 Laptop 或 SSH 时，打开仓库根目录的 `config.json`，把已有的 `bjmu.enabled` 改为 `false`。
 
-### 2. 在 WSL 中安装 BJMU 连接工具
-
-BJMU HPC 需要已获授权的集群账号、Windows 端校园 VPN、WSL 中可用的 VPN 路由和 [BJMU HPC Connector（BHC）](https://github.com/givemeone1astkiss/bjmu-hpc-connector)。连接器在 WSL 中提供 `bhc` 命令，需要 Python 3.10 或更高版本。仅使用 Laptop 时可跳过本节，在初始化后将本地配置的 `bjmu.enabled` 设为 `false`。
-
-已有可用的 `bhc` 时可直接进行连接验证。首次安装时，在 Ubuntu 终端准备依赖并克隆连接器仓库。
-
-```bash
-sudo apt update
-sudo apt install -y python3 git openssh-client sshpass iproute2 gnupg pipx curl
-git clone https://github.com/givemeone1astkiss/bjmu-hpc-connector.git
-cd bjmu-hpc-connector
-pipx install .
-pipx ensurepath
-export PATH="$HOME/.local/bin:$PATH"
+```json
+{
+  "bjmu": {
+    "enabled": false
+  }
+}
 ```
 
-请按照 [BHC 安装与认证说明](https://github.com/givemeone1astkiss/bjmu-hpc-connector#readme) 安装官方 `gopass`，配置个人 GPG、认证信息与 VPN。请勿将凭据、验证码或密钥写入面板配置或仓库。
+保留配置文件中的其他字段，然后检查环境并启动服务。
 
-连好 VPN 后，在 WSL 中验证连接器。面板会在 WSL 的 `PATH` 和 `~/.local/bin/bhc` 中查找它。
+```powershell
+python panel.py check
+python panel.py open
+```
+
+浏览器会打开 [Resources](http://127.0.0.1:8765/#resources)。等到 Laptop 显示 **Online** 后即可查看 WSL 读数。首次启动时 Worktop 为空，资源采样不会自动登记任务。
+
+| 管理服务 | PowerShell |
+| --- | --- |
+| 后台启动，不打开浏览器 | `python panel.py start` |
+| 查看运行状态与访问地址 | `python panel.py status` |
+| 停止面板，保留运行中的计算任务 | `python panel.py stop` |
+| 前台运行以排查问题 | `python panel.py serve` |
+
+## 平台接入
+
+| 平台 | 数据来源 | 默认采样间隔 |
+| --- | --- | --- |
+| Laptop | 指定 WSL 发行版中的计算进程、CPU、内存和磁盘，GPU 读数来自 `nvidia-smi` | 5 秒 |
+| BJMU HPC | WSL 中的 BHC 会话、Slurm、GPU 遥测和 Lustre 配额 | 集群 60 秒，登录节点巡检 300 秒 |
+| SSH Server | Windows OpenSSH 和远端 Linux 主机上的 Python 3 | 每台 20 秒，默认未配置主机 |
+
+网页默认每 5 秒读取本地快照。判断机器是否空闲时，请查看对应资源的 **Updated** 时间。各平台独立采样，连接失败后会延长重试间隔。
+
+### BJMU HPC
+
+`bjmu.enabled` 是全局开关，默认 `true`。设为 `false` 或 `"disabled"` 后，面板停止 BHC 采集，并隐藏集群入口、任务和资产中的集群路径。已有档案留在本地，重新启用后可见。修改开关无需重启服务。
+
+<details>
+<summary><strong>配置 BHC 与验证集群连接</strong></summary>
+
+使用已获授权的集群账号。在 Windows 上连接校园 VPN，在面板指定的 WSL 发行版中安装 [BHC](https://github.com/givemeone1astkiss/bjmu-hpc-connector#readme)。连接器需要 Python 3.10+、OpenSSH、`sshpass`、GnuPG、`gopass` 和 `pipx`。按照连接器仓库的说明完成认证和 VPN 路由设置，在 WSL 内验证连接。
 
 ```bash
 bhc check
@@ -50,59 +85,60 @@ bhc vpn-status
 bhc ssh -N 1
 ```
 
-确认 `VPN ready: yes` 且能进入首个登录节点后，退出手动会话。面板会自行建立只读采集会话。集群端使用 Python 3、`scontrol`、`squeue` 和 `sacct`。显卡与配额明细分别取决于 `gpuinfo` 和 `lfs quota` 的可用性。WSL 的 GPU 数据依赖 `nvidia-smi`。
+确认 `VPN ready: yes`，并能登录 `login01`，然后输入 `exit` 退出验证会话。面板从 WSL 的 `PATH` 或 `~/.local/bin/bhc` 查找连接器。`python panel.py check` 仅检查本地配置和命令是否可用，实际登录需单独验证。
 
-### 3. 初始化面板
+集群端需要 Python 3 和 Slurm 工具。逐卡数据和 Lustre 配额分别依赖集群提供的 `gpuinfo` 与 `lfs quota`。
 
-将仓库克隆到 Windows 本地目录。在包含 `panel.py` 的仓库根目录打开 PowerShell。
+</details>
 
-```powershell
-python panel.py init
-python panel.py check
+<details>
+<summary><strong>添加 SSH 服务器</strong></summary>
+
+在 Windows 上先核对远端主机指纹，确认 OpenSSH 能以密钥方式无交互登录。在 `config.json` 顶层加入 `ssh`，替换示例中的主机名、端口和用户名。
+
+```json
+{
+  "ssh": {
+    "servers": {
+      "Atlas": {
+        "address": "gpu.example.org",
+        "port": 22,
+        "user": "researcher",
+        "note": "Training"
+      }
+    }
+  }
+}
 ```
 
-`init` 从[默认模板](src/bjmu_code_panel/defaults/config.example.json)生成根目录的 `config.json`，已有文件会保留。`check` 校验配置，检查 WSL 能否找到 Python 和已启用的连接器。集群登录和 VPN 状态仍需通过 `bhc` 检查。
+`Atlas` 同时是面板中的主机标识和 CLI 的 `--platform` 参数。`note` 可省略。面板跳过 `~/.ssh/config`，保留 OpenSSH 的密钥认证和主机校验。不要在配置中写入密码、私钥或验证码。
 
-## 启动与停止
+</details>
 
-```powershell
-python panel.py open
-```
+<details>
+<summary><strong>配置 WSL 或只监控本机</strong></summary>
 
-这会在后台启动服务并打开 [Resources](http://127.0.0.1:8765/#resources)。首次采集可能需要等待一个周期。浏览器可以随时关闭，后台服务会继续运行。
+用 `wsl --list --verbose` 核对发行版名称与版本。尚未安装时，可在管理员 PowerShell 中执行 `wsl --install -d Ubuntu`，按提示完成系统重启和用户初始化。使用其他发行版时，将 `config.json` 的 `wsl` 设置为对应名称。
 
-| PowerShell 命令 | 用途 |
-| --- | --- |
-| `python panel.py start` | 后台启动，不打开浏览器 |
-| `python panel.py status` | 查看本目录的服务状态和访问地址 |
-| `python panel.py open` | 启动服务或打开已有实例 |
-| `python panel.py stop` | 停止当前面板，不终止计算作业 |
-| `python panel.py serve` | 前台运行以排查启动问题 |
-| `python panel.py agent --help` | 查看资源、任务、项目日志、资产和文档命令 |
+Laptop 采集指定发行版内的计算进程。需要 GPU 指标时，先在该发行版中检查 `nvidia-smi`。只监控本机时关闭 `bjmu.enabled`，不添加 SSH 主机。
 
-**默认端口为 8765。** 如果另一份面板已经占用它，请在新副本的 `config.json` 中选用其他空闲端口，再启动新副本。修改运行中实例的端口、WSL 发行版或日志路径前，先用原配置停止服务。后台启动日志默认为 `data/service.log`。
+</details>
 
-## Coding Panel Skill
+## 运行截图
 
-仓库随附 [SKILL.md](agent-skill/coding-panel/SKILL.md) 和 [Agent 界面配置](agent-skill/coding-panel/agents/openai.yaml)。Skill 分为任务挂载、任务监视、持久资产复用与维护、文档撰写与交付四部分。只查看资源时无需安装 Skill。
+点击缩略图查看原图。
 
-在仓库中使用时，可以直接告诉 Agent “请按 `agent-skill/coding-panel/SKILL.md` 跟踪这次长程任务”。跨项目调用时，向 Agent 指明本仓库的绝对路径，确保它使用同一份面板和档案。以下命令在仓库根目录运行，可用于核对项目和任务。
+| **BJMU HPC** · 按分区查看 GPU 分配、节点与存储配额 | **SSH Server** · 查看各台主机的负载、逐卡进程和显存 |
+| :--- | :--- |
+| [![BJMU HPC 的 Lustre 用量、分区列表及节点逐卡详情](docs/images/cluster.png)](docs/images/cluster.png) | [![SSH 主机汇总与单机 GPU 利用率、用户、任务和用时](docs/images/servers.png)](docs/images/servers.png) |
+| **Assets** · 同一数据集或模型的多个存储位置 | **Doc** · 按项目阅读带图表的 HTML 报告 |
+| [![数据集在三台设备上的存储路径](docs/images/assets.png)](docs/images/assets.png) | [![项目目录及带有模型误差对比图的示例文档](docs/images/doc.png)](docs/images/doc.png) |
 
-```powershell
-python panel.py agent projects --names-only
-python panel.py agent list --project "Study"
-python panel.py agent list --project "Study" --active
-python panel.py agent list --project "Study" --stale
-python panel.py agent show TASK_ID --project "Study"
-```
+## 命令行
 
-用实际项目名替换 `Study`。项目名不确定时，`projects --names-only` 只列名称。`list` 和 `show` 指定 `--project` 后只读取该项目目录，项目名按原名精确匹配。项目不存在时 `list` 返回 `[]`，任务不属于该项目时 `show` 报错。省略 `--project` 时保留全局查询。
+以下命令在仓库根目录执行，查询结果以 JSON 返回。运行 `python panel.py agent --help` 可查看全部子命令。已配置 `panel` 快捷命令的用户可用它替换 `python panel.py`，源码安装无需设置别名。
 
-`list` 默认包含归档任务，方便查重。`--active` 和 Worktop 的 Active 一致，排除归档项目和归档任务，保留未归档的已完成任务。`--stale` 只列活跃项目中心跳过期的未完成任务，最早需要复核的排在前面。查询不会刷新心跳。更新前核实运行身份，`update --project` 会变更任务归属。
-
-### 查询候选资源
-
-启动 Panel 后，以下命令从本机服务读取 Resources 最近一次采样，返回 JSON。查询不会发起新的远程连接、分配资源或提交作业。
+### 选择计算设备
 
 ```powershell
 python panel.py agent resources
@@ -111,48 +147,60 @@ python panel.py agent resources --platform ssh --model A100 --min-gpus 2
 python panel.py agent resources --platform local --all
 ```
 
-用 `--platform` 选择平台或 SSH 主机键，用 `--partition` 指定集群分区。`--all` 展开逐卡和逐节点读数，包含忙碌设备。先看 `sources` 中的采样年龄与连接状态。默认 GPU 候选要求利用率为零、显存占用不超过 16 MiB、占用者列表明确为空且无已知任务或预留。集群还会核对 Slurm 分配量和节点状态。候选卡号仅供参考，提交前仍需确认当前占用、权限和调度限制。
+第三条命令查找**单机至少有两张空闲 A100 的候选服务器**。查询读取面板最近一次采样，不会新建 SSH 连接或预订显卡。先检查 `sources` 中的连接状态和采样时间。浅绿色短柱表示采样时未发现占用，提交前仍需核对权限、资源占用和调度限制。
 
-## 数据和配置
+### 接手一个项目
 
-- `config.json` 支持 `#` 注释。网页和 Laptop 默认每 5 秒更新，集群采样周期为 60 秒，登录节点巡检周期为 300 秒。
-- 默认只显示 BJMU HPC 和 Laptop。可选 SSH 主机通过本机 `ssh.servers` 配置。每台主机使用独立名称和 `address`、`port`、`user` 字段。该功能使用 Windows OpenSSH，忽略 SSH 配置文件，保留密钥认证和主机校验。
-- Resources 只读采样不会自动创建任务。Agent 按需使用 `python panel.py agent register --help` 查看挂载参数，使用 `python panel.py agent list` 查看已挂载任务。已登记的 Slurm 作业按作业号同步状态。
-- `config.json`、`projects/`、`data/`、日志和运行时生成的网页均由 Git 忽略。请勿将采集结果、凭据或个人目录提交到仓库。
+```powershell
+python panel.py agent projects --names-only
+python panel.py agent list --project "GraphFold" --active
+python panel.py agent list --project "GraphFold" --stale
+python panel.py agent show TASK_ID --project "GraphFold"
+```
 
-## 目录结构
+将 `GraphFold` 换成实际项目名，`TASK_ID` 换成列表返回的 `id`。`--active` 排除归档项目和任务，包含未归档的已完成任务。`--stale` 列出心跳过期、需要复核的任务。查询不会刷新心跳。查重时去掉 `--active` 即可包含归档记录。
+
+### 跟踪已提交的作业
+
+以下示例会**写入本地档案**。仅在作业已提交、确认尚未登记后运行，用实际 Slurm 作业号替换 `JOB_ID`。
+
+```powershell
+python panel.py agent register --project "GraphFold" --name "Train graph encoder" --description "Train the encoder and save the best validation checkpoint." --platform bjmu --slurm --ref JOB_ID --status queued
+```
+
+`register` 关联已有作业，`run` 会启动新命令并登记。已登记的 Slurm 作业随采样同步状态。Worktop 依据实际开始时间和预计完成时间估算进度。没有可靠估时的任务显示 `—`。
+
+跨会话跟踪时，向 Agent 提供 [Coding Panel Skill](agent-skill/coding-panel/SKILL.md) 和同一份仓库的绝对路径。Skill 说明如何查重、核实开始时间、更新 ETA，以及何时把结论写入项目日志。它不会定时唤醒 Agent。
+
+## 本地档案
+
+服务只监听 `127.0.0.1`。默认情况下，配置、运行缓存和项目档案都保存在本机，Git 会忽略它们。备份时请保留 `config.json`、`projects/` 和 `data/`，自定义的日志目录也应一并备份。
 
 ```text
 bjmu-code-panel/
-├── panel.py                         # 源码启动入口
-├── pyproject.toml                   # Python 包和工具配置
-├── agent-skill/coding-panel/        # Agent 作业规范与界面配置
-│   ├── SKILL.md
-│   └── agents/openai.yaml
-├── src/bjmu_code_panel/
-│   ├── cli.py、runtime.py           # 命令入口与后台进程
-│   ├── server.py、build.py          # 本地 HTTP 服务与前端构建
-│   ├── configuration.py、panel_paths.py
-│   ├── defaults/config.example.json # 可分发的默认设置
-│   ├── collect.py、probes/          # 采集调度和各平台探针
-│   ├── agent.py、records.py、reporting.py
-│   ├── assets.py、asset_config.py   # 资产目录
-│   ├── documents.py、templates/     # 文档阅读与模板
-│   └── web/                         # HTML、CSS、JavaScript 和字体
-├── tests/                           # 隔离测试
-├── config.json                      # 本地生成
-├── projects/                        # 本地项目、任务、日志和文档
-└── data/                            # 本地状态、资源缓存和前端产物
+├── panel.py                      # 源码入口
+├── src/bjmu_code_panel/          # 服务、采集器、Web 界面与文档模板
+├── agent-skill/coding-panel/     # Agent 工作规范
+├── tests/                        # 隔离测试
+├── config.json                   # 本机设置与资产目录，支持 # 注释
+├── data/                         # 运行日志、资源缓存与合并汇报
+└── projects/<project>/
+    ├── project.json              # 项目索引
+    ├── events.jsonl              # 项目日志
+    ├── tasks/<id>/               # task.json、events.jsonl、progress.json
+    └── doc/<title>/              # index.html、样式、脚本与图片
 ```
 
-## 开发与验证
+`init` 从[默认模板](src/bjmu_code_panel/defaults/config.example.json)创建配置，已有文件会保留。修改 `port`、`wsl` 或 `logs` 前先停止服务，保存后重新启动。默认服务日志位于 `data/service.log`。
+
+## 开发
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-测试在临时目录中运行，不需要真实集群或现有任务。前端源码在 `web/`，启动时自动构建。修改前端后重启服务，再刷新浏览器。
+测试使用临时目录和模拟采样，无需集群账号。安装 Node.js 后可一并运行前端逻辑测试。修改 [Web 源码](src/bjmu_code_panel/web) 后，重启服务并刷新页面。
 
-也可以在虚拟环境中执行 `python -m pip install .`，之后通过 `bjmu-code-panel` 调用同一套命令。源码入口使用仓库根目录保存本地状态。安装版默认使用当前工作目录，可通过 `CODING_PANEL_HOME` 指向固定的本地目录。
+也可在虚拟环境中执行 `python -m pip install .`，使用 `bjmu-code-panel` 命令。安装版默认以当前工作目录为数据根目录。跨项目使用时，将 `CODING_PANEL_HOME` 设为固定目录。
 
-内置 Inter 字体随附 [SIL Open Font License](src/bjmu_code_panel/web/fonts/OFL.txt)。
+内置 Inter 字体的授权见 [SIL Open Font License](src/bjmu_code_panel/web/fonts/OFL.txt)。
