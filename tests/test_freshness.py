@@ -83,3 +83,50 @@ assert.equal(lastExpiredEstimate(cleared), null);
         subprocess.run(
             ["node", "-"], input=prelude + scripts + checks, encoding="utf8", timeout=10, check=True
         )
+
+    def test_disabling_bjmu_invalidates_cached_views(self):
+        scripts = "\n".join(
+            (SCRIPTS / f"{name}.js").read_text(encoding="utf8")
+            for name in ("icons", "data", "projects", "reports", "live", "assets")
+        )
+        prelude = """
+const assert = require('assert').strict, location = {protocol:'http:'};
+const document = {querySelectorAll:()=>[], getElementById:()=>({addEventListener(){}})};
+"""
+        checks = """
+const enabled = (enabled) => ({platforms:{bjmu:{enabled}}});
+const local = {host:'local', online:true};
+const hosts = [{host:'bjmu', online:true}, local];
+const tasks = ['bjmu', 'local'].map(platform => ({
+  id:platform, name:platform, status:'done', platform, events:[]
+}));
+for (const view of ['overview', 'resources', 'assets']) {
+  screen = view;
+  const doc = {display:enabled(true), now:5, tasks, resources:hosts,
+    assets:[{id:'remote'}], projects:[{id:'study'}],
+    reports:[{id:'combined', name:'Combined', members:['bjmu','local']}]};
+  acceptSnapshot(doc);
+  snapshots.set(view, {doc});
+}
+deviceFilter = resourceSelect = 'bjmu';
+assert.equal(reportTasks.length, 1);
+assert.equal(assetView.items.length, 1);
+screen = 'resources';
+acceptSnapshot({display:enabled(false), resources:[local], tasks:[tasks[1]]});
+assert.deepEqual(resources, [local]);
+assert.equal(resourceNames.has('bjmu'), false);
+assert.notEqual(resourceSelect, 'bjmu');
+assert.equal(deviceFilter, '');
+assert.equal(snapshots.size, 0);
+assert.equal(assetView.items, null);
+assert.equal(items.length + reportTasks.length + systems.length + projects.length, 0);
+screen = 'overview';
+acceptSnapshot({display:enabled(false), resources:[local], tasks:[tasks[1]], now:6});
+assert.deepEqual(items.map(t => t.id), ['local']);
+assert.deepEqual(resources, [local]);
+acceptSnapshot({display:enabled(true), resources:hosts, tasks, now:7});
+assert.deepEqual(items.map(t => t.id), ['bjmu','local']);
+"""
+        subprocess.run(
+            ["node", "-"], input=prelude + scripts + checks, encoding="utf8", timeout=10, check=True
+        )

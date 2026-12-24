@@ -4,7 +4,7 @@ import json
 
 from .asset_config import directory, normalized
 from .asset_config import save as save_definition
-from .configuration import CONFIG, FILES
+from .configuration import CONFIG, FILES, platform_enabled
 from .records import clean, key, writing
 
 
@@ -19,10 +19,14 @@ def catalog(display):
     def place(loc):
         return dict(loc, distro=CONFIG["wsl"] if loc["platform"] == "local" else "")
 
-    return [
-        dict(item, locations=[place(loc) for loc in item["locations"]])
-        for item in display["assets"].values()
-    ]
+    result = []
+    for item in display["assets"].values():
+        locations = [
+            place(loc) for loc in item["locations"] if platform_enabled(loc["platform"], display)
+        ]
+        if locations:
+            result.append(dict(item, locations=locations))
+    return result
 
 
 def summary(item, display):
@@ -65,6 +69,8 @@ def register(uid, platform, path, kind=None, name=None, description=None):
         routes, display, warning = FILES.current
         if warning and not warning.startswith("config.json · Restart"):
             raise ValueError(warning)
+        if not platform_enabled(platform, display):
+            raise ValueError("BJMU HPC is disabled in config.json")
         if platform not in ("local", "bjmu") and platform not in routes:
             raise ValueError(
                 "Unknown platform. Use local, bjmu, or an SSH server ID from config.json"

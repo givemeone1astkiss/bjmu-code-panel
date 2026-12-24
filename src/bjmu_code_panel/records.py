@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 
-from .configuration import CONFIG
+from .configuration import CONFIG, FILES, platform_enabled
 from .panel_paths import DATA, component, key, log_paths, record_path
 
 
@@ -166,7 +166,7 @@ def read_task(path, project=None):
     return None
 
 
-def all_tasks(project=None):
+def all_tasks(project=None, *, display=None):
     if project is None:
         paths = PROJECTS.glob("*/tasks/*/task.json")
     else:
@@ -180,7 +180,7 @@ def all_tasks(project=None):
     for path in paths:
         try:
             r = read_task(path, project)
-            if r:
+            if r and (display is None or platform_enabled(r["platform"], display)):
                 data.append(r)
         except (OSError, KeyError, TypeError, ValueError):
             continue
@@ -307,13 +307,21 @@ def project_paths(project=None):
             continue
 
 
-def all_projects(project=None):
+def all_projects(project=None, *, visible_ids=None):
     result = []
     for path in project_paths(project):
         try:
             p = read(path)
             if p and p.get("id") == project_id(path.parent.name) and p["name"] == path.parent.name:
                 p["events"] = [e for e in p.get("events", []) if milestone(e)]
+                if visible_ids is not None:
+                    p["tasks"] = {k: v for k, v in p.get("tasks", {}).items() if k in visible_ids}
+                    p["events"] = [
+                        e
+                        for e in p["events"]
+                        if e.get("platform") != "bjmu"
+                        and (not e.get("task") or e["task"] in visible_ids)
+                    ]
                 result.append(p)
         except (ValueError, OSError, KeyError):
             continue
@@ -637,7 +645,7 @@ def read_progress(t):
 
 
 def sync_progress():
-    for t in all_tasks():
+    for t in all_tasks(display=FILES.current[1]):
         if t["status"] in FINAL:
             continue
         try:

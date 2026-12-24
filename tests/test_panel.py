@@ -82,6 +82,70 @@ assert all(k not in page for k in ['<!--CSS-->','<!--LIVE-->','<!--PORT-->'])
         for cmd in ["list", "projects", "docs", "assets", "reports"]:
             self.assertEqual(self.agent(cmd), [])
 
+    def test_bjmu_switch_applies_to_all_views_without_rewriting_archives(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+import json
+from unittest.mock import patch
+from bjmu_code_panel import records, reporting, server, cli, configuration
+files = configuration.FILES
+assert configuration.validate({})[2]['platforms']['bjmu']['enabled'] is True
+for uid, platform in [('cluster','bjmu'),('desktop','local'),('other','local')]:
+    records.edit(uid,dict(name=uid,project='Study',status='done',
+        platform=platform,description='Toggle test'),create=True)
+reporting.change_report('group','Batch','Mixed platforms',['desktop','cluster','other'])
+original = records.taskpath('cluster').read_bytes()
+asset = dict(name='Corpus',description='Test',locations={'bjmu':'/lustre1/data','local':'/data'})
+remote = dict(name='Remote',description='Test',locations={'bjmu':'/lustre1/remote'})
+def configure(setting):
+    config = dict(bjmu=dict(enabled=setting),assets={'datasets':{'corpus':asset,'remote':remote}},
+                  ssh={'servers':{'Lab':dict(address='lab.invalid',port=22,user='example')}},
+                  taskNames={'cluster':'Hidden job','desktop':'Local job'})
+    files.path.write_text(json.dumps(config),encoding='utf8')
+    files.refresh()
+    assert not files.current[2], files.current[2]
+for off in (False, 'disabled'):
+    configure(off)
+    for view in (None, 'overview','resources','assets','doc'):
+        doc=server.snapshot(view)
+        assert doc['display']['platforms']['bjmu']=={'enabled':False}
+        assert 'cluster' not in doc['display'] and 'nodes' not in doc['display']
+        assert 'Hidden job' not in json.dumps(doc)
+        if view in ('overview','resources',None):
+            assert [r['host'] for r in doc['resources']]==['Lab','local']
+            assert {t['id'] for t in doc['tasks']}=={'desktop','other'}
+        if view in (None,'overview'):
+            assert doc['reports'][0]['members']==['desktop','other']
+            assert all(e.get('task')!='cluster' for e in doc['projects'][0]['events'])
+        if view=='assets':
+            assert [a['id'] for a in doc['assets']]==['corpus']
+            assert [v['platform'] for v in doc['assets'][0]['locations']]==['local']
+    with (patch.object(cli.os,'name','nt'), patch.object(cli.shutil,'which',return_value='wsl'),
+          patch.object(cli.subprocess,'run') as run):
+        run.return_value.returncode=0
+        assert cli.check(files.settings,files.current[1])==0 and run.call_count==1
+        assert 'python3' in run.call_args.args[0][-1]
+    server.action(dict(action='pin',report='group',members=['desktop','other'],value=True))
+    assert records.taskpath('cluster').read_bytes()==original
+    configure(True)
+    restored=server.snapshot()
+    assert restored['resources'][0]['host']=='bjmu'
+    assert restored['reports'][0]['members']==['desktop','cluster','other']
+    assert len(server.snapshot('assets')['assets'])==2
+configure('disabled')
+""",
+        )
+        self.assertEqual({t["id"] for t in self.agent("list")}, {"desktop", "other"})
+        self.assertEqual(self.agent("reports")[0]["members"], ["desktop", "other"])
+        self.assertNotIn("cluster", self.agent("projects")[0]["tasks"])
+        self.assertEqual(self.agent("assets", "--platform", "bjmu"), [])
+        self.cli("agent", "show", "cluster", success=False)
+        self.agent("asset-add", "--id", "corpus", "--platform", "Lab", "--path", "/cache")
+        cfg = json.loads((self.home / "config.json").read_text(encoding="utf8"))
+        self.assertIn("bjmu", cfg["assets"]["datasets"]["corpus"]["locations"])
+
     def test_slurm_updates_require_registration(self):
         self.cli("init")
         fake_queue = """from bjmu_code_panel import collect,records

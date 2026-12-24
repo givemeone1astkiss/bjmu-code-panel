@@ -212,9 +212,11 @@ def validate(doc):
         )
         platforms[key] = meta
     bjmu = doc.get("bjmu", {})
-    enabled = bjmu.get("enabled", "bjmu" in doc)
+    enabled = bjmu.get("enabled", True)
+    if isinstance(enabled, str):
+        enabled = {"enabled": True, "disabled": False}.get(enabled.strip().lower())
     if type(enabled) is not bool:
-        raise ValueError("bjmu.enabled must be true or false")
+        raise ValueError('bjmu.enabled must be true, false, "enabled" or "disabled"')
     platforms["bjmu"]["enabled"] = enabled
     routes, names = servers(doc.get("ssh", {}).get("servers", {}))
     # No SSH connection settings or local service parameters in the browser.
@@ -237,7 +239,8 @@ class PanelFiles:
         self.path = directory / "config.json"
         self._lock = threading.Lock()
         self.contents = None
-        self.settings, routes, display = validate({})
+        # Never initiate a cluster connection on the fallback for an unreadable file.
+        self.settings, routes, display = validate({"bjmu": {"enabled": False}})
         self.current = routes, display, ""
         self.refresh(startup=True)
 
@@ -272,3 +275,7 @@ class PanelFiles:
 
 FILES = PanelFiles(CONFIG_DIR)
 CONFIG = FILES.settings
+
+
+def platform_enabled(platform, display):
+    return platform != "bjmu" or display["platforms"]["bjmu"]["enabled"]

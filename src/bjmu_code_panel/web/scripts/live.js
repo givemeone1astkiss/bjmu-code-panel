@@ -3,7 +3,7 @@ const isServed = location.protocol === 'http:' && location.hostname === '127.0.0
 let apiToken = '',
   resources = [],
   resourceNames = new Map(),
-  resourceSelect = 'bjmu',
+  resourceSelect = null,
   liveLoading = false;
 const average = (arr) => {
   const a = arr.filter(Number.isFinite);
@@ -76,7 +76,24 @@ function eventText(e, unit) {
   if (v.archived != null && !v.name) a.push(v.archived ? 'Archived' : 'Restored');
   return date(e.at * 1000) + '  ' + e.actor + '  ' + a.filter(Boolean).join(' · ');
 }
+// Navigation renders the last samples before fetching. Discard inactive views
+// too, so a slow or failed refresh cannot bring back a disabled cluster.
+function clearClusterViews() {
+  for (const view of ['overview', 'resources', 'assets']) snapshots.delete(view);
+  resources = [];
+  resourceNames.clear();
+  assetView.items = null;
+  projects = [];
+  systems = [];
+  summaries = [];
+  items = [];
+  reportTasks = [];
+  if (deviceFilter === 'bjmu') deviceFilter = '';
+  if (resourceSelect === 'bjmu') resourceSelect = null;
+}
 function acceptSnapshot(doc, manual = false) {
+  if (display.platforms?.bjmu?.enabled && doc.display?.platforms?.bjmu?.enabled === false)
+    clearClusterViews();
   display = doc.display || {};
   pageSeconds = display.pageRefreshSeconds ?? 5;
   configWarning = doc.config_warning || '';

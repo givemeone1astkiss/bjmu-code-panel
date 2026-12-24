@@ -12,6 +12,7 @@
 
   # 首项是主登录节点。节点与配额只在本地运行时查询。
   "bjmu": {
+    # 全局开关，默认开启。设为 false 或 "disabled" 停用 BHC 和集群显示，保留本地档案。
     "enabled": true,
     "intervalSeconds": 60,
     "loginNodes": ["login01", "login02", "login03", "login04", "login05", "login06", "login07"],

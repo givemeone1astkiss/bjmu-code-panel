@@ -15,6 +15,7 @@ import sys
 import termios
 import time
 import zlib
+from itertools import chain
 from pathlib import Path
 
 bhc = shutil.which("bhc") or str(Path.home() / ".local/bin/bhc")
@@ -29,11 +30,42 @@ def fail(error):
     raise SystemExit(1)
 
 
+def watch_parent(inputs=(), timeout=0):
+    # Requests are strictly serial. While one is in flight the only possible
+    # input from Windows is EOF, e.g. when the user disables BJMU monitoring.
+    ready, _, _ = select.select([sys.stdin, *inputs], [], [], timeout)
+    if sys.stdin in ready:
+        raise SystemExit(0)
+    return ready
+
+
+def vpn_ready():
+    with subprocess.Popen(
+        [bhc, "vpn-status"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    ) as check:
+        try:
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                watch_parent()
+                try:
+                    output, _ = check.communicate(timeout=0.5)
+                    return b"VPN ready: yes" in output
+                except subprocess.TimeoutExpired:
+                    continue
+            return False
+        finally:
+            if check.poll() is None:
+                check.kill()
+
+
 def wait(pat, timeout=55):
     end = time.monotonic() + timeout
     buf = b""
     while time.monotonic() < end:
-        ready, _, _ = select.select([fd], [], [], 1)
+        ready = watch_parent([fd], 1)
         if not ready:
             continue
         data = os.read(fd, 16384)
@@ -78,6 +110,7 @@ def switch(name):
 
 
 def probe(src):
+    watch_parent()
     payload = base64.b64encode(zlib.compress(src.encode(), 9))
     if len(payload) > 30000:
         fail("request")
@@ -100,9 +133,13 @@ def main():
     primary = sys.argv[1]
     if not re.fullmatch(r"login0[1-7]", primary):
         fail("request")
-    status = subprocess.run([bhc, "vpn-status"], capture_output=True, timeout=25)
-    if b"VPN ready: yes" not in status.stdout:
+    first = sys.stdin.readline()
+    if not first:
+        return
+    watch_parent()
+    if not vpn_ready():
         fail("vpn")
+    watch_parent()
     child, fd = pty.fork()
     if child == 0:
         fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 45, 4096, 0, 0))
@@ -119,7 +156,7 @@ def main():
             encoding="utf-8"
         )
         login += "\n" + Path(__file__).with_name("login_probe.py").read_text(encoding="utf-8")
-        for line in sys.stdin:
+        for line in chain((first,), sys.stdin):
             message = json.loads(line)
             request = message["target"]
             name = primary if isinstance(request, list) else request
@@ -147,12 +184,14 @@ def main():
                 )
             else:
                 out(probe("quota_paths=" + repr(message["mounts"]) + "\n" + login))
+        # Only issue shell commands on a normal, idle disconnect. Cancellation
+        # can also arrive while BHC is still authenticating or switching hosts.
+        os.write(fd, b"exit\r")
+        time.sleep(0.25)
+        os.write(fd, b"q\r")
+        time.sleep(0.15)
     finally:
         try:
-            os.write(fd, b"exit\r")
-            time.sleep(0.25)
-            os.write(fd, b"q\r")
-            time.sleep(0.15)
             os.close(fd)
             if not os.waitpid(child, os.WNOHANG)[0]:
                 os.kill(child, signal.SIGHUP)

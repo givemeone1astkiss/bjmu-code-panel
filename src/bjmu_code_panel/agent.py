@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from .configuration import FILES, platform_enabled
 from .panel_paths import ROOT
 from .records import (
     FINAL,
@@ -246,6 +247,7 @@ def main(argv=None):
             q.add_argument("cmd", nargs=argparse.REMAINDER)
     args = vars(parser.parse_args(argv))
     action = args.pop("action")
+    display = FILES.current[1]
     if action == "resources":
         write(capacity.query(**args))
         return 0
@@ -254,7 +256,7 @@ def main(argv=None):
         return 0
     if action == "list":
         project = args["project"]
-        tasks = all_tasks(project)
+        tasks = all_tasks(project, display=display)
         now = time.time()
         if args["active"] or args["stale"]:
             hidden = {p["id"] for p in all_projects(project) if p.get("archived")}
@@ -268,7 +270,10 @@ def main(argv=None):
         if args["names_only"]:
             write(sorted((p.parent.name for p in project_paths()), key=str.casefold))
         else:
-            write(all_projects())
+            visible_ids = None
+            if not platform_enabled("bjmu", display):
+                visible_ids = {t["id"] for t in all_tasks(display=display)}
+            write(all_projects(visible_ids=visible_ids))
         return 0
     if action in ("docs", "doc-init"):
         from . import documents
@@ -276,7 +281,12 @@ def main(argv=None):
         write(documents.catalog() if action == "docs" else documents.create(**args))
         return 0
     if action == "reports":
-        write(list(reports().values()))
+        items = list(reports().values())
+        if not platform_enabled("bjmu", display):
+            visible_ids = {t["id"] for t in all_tasks(display=display)}
+            items = [dict(r, members=[k for k in r["members"] if k in visible_ids]) for r in items]
+            items = [r for r in items if len(r["members"]) >= 2]
+        write(items)
         return 0
     if action in ("report", "ungroup"):
         write(change_report(**args))
@@ -314,7 +324,7 @@ def main(argv=None):
         project = args["project"]
         path = taskpath(uid) if project is None else task_files(project, uid) / "task.json"
         t = read_task(path, project)
-        if not t:
+        if not t or not platform_enabled(t["platform"], display):
             raise ValueError("Record not found")
         write(dict(t, heartbeat_stale=heartbeat_stale(t, time.time())))
         return 0
@@ -342,6 +352,8 @@ def main(argv=None):
         ):
             raise ValueError("A GPU task requires --gpu-model and a positive --gpus count")
     if action == "register":
+        if not platform_enabled(patch["platform"], display):
+            raise ValueError("BJMU HPC is disabled in config.json")
         if patch.get("watch_pid"):
             if patch["watch_pid"] <= 0 or patch.get("slurm"):
                 raise ValueError("Invalid PID")

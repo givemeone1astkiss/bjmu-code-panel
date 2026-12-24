@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from . import assets, documents
 from .archiving import delete_project, delete_task
 from .collect import interval, route_tag, same_laptop_source, start, targets
-from .configuration import CONFIG, CONFIG_DIR, FILES
+from .configuration import CONFIG, CONFIG_DIR, FILES, platform_enabled
 from .records import (
     DATA,
     LOGS,
@@ -79,12 +79,22 @@ def snapshot(view=None):
         service="Coding Panel",
         token=TOKEN,
     )
+    cluster_off = not platform_enabled("bjmu", display)
+    if cluster_off:
+        public = shared["display"]
+        public["platforms"] = dict(display["platforms"], bjmu={"enabled": False})
+        for field in ("cluster", "partitions", "nodes"):
+            public.pop(field, None)
+        public.pop("taskNames", None)
     if view == "assets":
         return dict(shared, assets=assets.catalog(display))
     if view == "doc":
         return dict(shared, documents=documents.catalog(reader=True))
-    rows = all_tasks()
-    projects = all_projects()
+    rows = all_tasks(display=display)
+    visible_ids = {t["id"] for t in rows} if cluster_off else None
+    if cluster_off:
+        public["taskNames"] = {k: v for k, v in display["taskNames"].items() if k in visible_ids}
+    projects = all_projects(visible_ids=visible_ids)
     for task in rows:
         task["project_id"] = task_project_id(task)
     hidden = {p["id"] for p in projects if p.get("archived")}
@@ -232,7 +242,7 @@ def action(payload):
             raise ValueError("Enter changes to save")
         uid = payload["id"]
         old = read(taskpath(uid))
-        if not old:
+        if not old or not platform_enabled(old["platform"], FILES.current[1]):
             raise ValueError("Task not found")
         if "status" in p and (
             old.get("slurm") or old.get("watch_pid") or "pid" in old and old["status"] == "running"

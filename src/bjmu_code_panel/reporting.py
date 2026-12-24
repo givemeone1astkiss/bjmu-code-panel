@@ -5,6 +5,7 @@ import json
 import re
 import time
 
+from .configuration import FILES, platform_enabled
 from .records import (
     DATA,
     FINAL,
@@ -50,10 +51,12 @@ def update_report_tasks(uid, members, field, value):
         if not report:
             raise ValueError("Report not found")
         rows = {k: read(taskpath(k)) for k in report["members"]}
+        display = FILES.current[1]
+        shown = {k: t for k, t in rows.items() if t and platform_enabled(t["platform"], display)}
         archived = {p["id"] for p in all_projects() if p.get("archived")}
         if (
             not all(rows.values())
-            or members != visible_members(report, rows, archived)
+            or members != visible_members(report, shown, archived)
             or len(members) < 2
         ):
             raise ValueError("Report membership changed. Refresh and try again.")

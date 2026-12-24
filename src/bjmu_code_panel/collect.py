@@ -22,6 +22,10 @@ class Unavailable(Exception):
     pass
 
 
+class ClusterStopped(Unavailable):
+    """An intentional shutdown must not write a failure or trigger a retry."""
+
+
 def win_pid(pid, details=False):
     lib = ct.WinDLL("kernel32", use_last_error=True)
     lib.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
@@ -150,11 +154,18 @@ def remote(host, pids, route):
 
 
 class Slurm:
-    def __init__(self):
+    def __init__(self, stop=None):
+        self.stop = stop
         self.proc = None
         self.next_login_scan = 0
         self.pending_logins = []
         self.options = {}
+
+    def ensure_enabled(self):
+        if not FILES.current[1]["platforms"]["bjmu"]["enabled"] or (
+            self.stop is not None and self.stop.is_set()
+        ):
+            raise ClusterStopped("Cluster monitoring disabled")
 
     def close(self):
         p = self.proc
@@ -177,6 +188,7 @@ class Slurm:
                 self.next_login_scan = 0
                 self.pending_logins.clear()
             self.options = options
+        self.ensure_enabled()
         nodes = self.options["loginNodes"]
         if not self.proc or self.proc.poll() is not None:
             self.proc = subprocess.Popen(
@@ -194,6 +206,7 @@ class Slurm:
             "nodes": nodes,
             "mounts": self.options["lustreMounts"] if ids == nodes[0] else [],
         }
+        self.ensure_enabled()
         p.stdin.write((json.dumps(request) + "\n").encode())
         p.stdin.flush()
         result = queue.Queue(maxsize=1)
@@ -205,10 +218,20 @@ class Slurm:
                 result.put(b"")
 
         threading.Thread(target=receive, daemon=True).start()
-        try:
-            line = result.get(timeout=110)
-        except queue.Empty:
-            raise Unavailable("Cluster session timed out")
+        # The bridge sees EOF when the worker closes its input. Don't hold
+        # the session open for a full network timeout after a config change.
+        deadline = time.monotonic() + 110
+        while True:
+            self.ensure_enabled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise Unavailable("Cluster session timed out")
+            try:
+                line = result.get(timeout=min(0.5, remaining))
+                break
+            except queue.Empty:
+                continue
+        self.ensure_enabled()
         if not line:
             raise Unavailable("Cluster session disconnected")
         value = json.loads(line)
@@ -572,6 +595,8 @@ def login_status(path, channel, data, stop, started):
             channel.pending_logins.pop(0)
         try:
             result = channel.sample(name)
+        except ClusterStopped:
+            raise
         except Exception:
             channel.close()
             if stop.is_set():
@@ -609,7 +634,7 @@ def login_status(path, channel, data, stop, started):
 
 def worker(host, stop, route=None):
     path = RES / (host + ".json")
-    channel = Slurm() if host == "bjmu" else None
+    channel = Slurm(stop) if host == "bjmu" else None
     failures = 0
     try:
         while not stop.is_set():
@@ -624,6 +649,8 @@ def worker(host, stop, route=None):
                         login_status(path, channel, data, stop, started)
                     except (OSError, ValueError, KeyError, TypeError):
                         channel.close()
+            except ClusterStopped:
+                return
             except Exception as e:
                 if stop.is_set():
                     return
