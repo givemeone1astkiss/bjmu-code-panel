@@ -180,7 +180,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('visibilitychange', () => {
   clearTimeout(timer);
-  if (!document.hidden && pageSeconds) refresh(false);
+  if (!document.hidden && (pageSeconds || retryPending())) refresh(false);
 });
 let startDark = false;
 try {

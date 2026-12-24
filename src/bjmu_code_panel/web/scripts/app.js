@@ -229,10 +229,29 @@ function navigate() {
   window.scrollTo(0, 0);
   refresh(false, true);
 }
+// A manual retry may finish after the local snapshot, even with auto-refresh disabled.
+// Follow only pre-existing failures and stop once they have been checked again.
+let retryWatch = null;
+function retryPending() {
+  if (!retryWatch) return false;
+  const hosts = snapshots.get(screen)?.doc.resources || [];
+  if (
+    !fault &&
+    performance.now() < retryWatch.until &&
+    hosts.some((host) =>
+      [host, ...Object.values(host.login_errors || {})].some(
+        (issue) => issue.error && issue.attempt <= retryWatch.at,
+      ),
+    )
+  ) return true;
+  retryWatch = null;
+  return false;
+}
 function schedule(started = performance.now()) {
   clearTimeout(timer);
-  if (!pageSeconds || document.hidden) return;
-  const delay = Math.max(500, pageSeconds * 1000 - (performance.now() - started));
+  const seconds = retryPending() ? Math.min(5, pageSeconds || 5) : pageSeconds;
+  if (!seconds || document.hidden) return;
+  const delay = Math.max(500, seconds * 1000 - (performance.now() - started));
   timer = setTimeout(() => refresh(false), delay);
 }
 let refreshCycle = 0;
@@ -253,7 +272,18 @@ async function refresh(user, navigation = false) {
     const current = await pollLive(user);
     if (!current) return;
     render();
-    if (user && !fault) toast('Refreshed · ' + time(lastScan));
+    if (user && !fault) {
+      // Read first so a service restart supplies its new token on this same click.
+      const at = snapshots.get(screen).doc.now;
+      try {
+        const { requested } = await postAction({ action: 'retryOffline' });
+        if (cycle !== refreshCycle) return;
+        if (requested) retryWatch = { at, until: performance.now() + 60000 };
+        toast(requested ? 'Retry requested for offline sources' : 'Refreshed · ' + time(lastScan));
+      } catch {
+        if (cycle === refreshCycle) toast('Refreshed · Could not request a retry');
+      }
+    }
   } finally {
     if (cycle === refreshCycle) {
       busy = false;

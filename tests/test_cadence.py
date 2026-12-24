@@ -77,7 +77,8 @@ class CadenceTests(unittest.TestCase):
         self.check("""
             assert run('server', -3, -5, 7, -2) == [0, 23, 68, 88, 110]
             assert run('bjmu', -9, -2, 10, -1) == [0, 29, 71, 131, 152]
-            assert [bjmu.retry_delay(n) for n in range(1,8)] == [20,40,80,160,300,300,300]
+            assert [bjmu.retry_delay(n) for n in range(1,8)] == [20,40,60,60,60,60,60]
+            assert run('bjmu', -3, -5, -7, -9, 2, -1) == [0, 23, 68, 135, 204, 264, 285]
             collect.interval = lambda host: 900
             assert run('server', -1) == [0, 901]
         """)
@@ -171,6 +172,104 @@ class CadenceTests(unittest.TestCase):
             server.BOOT = clock.time()
             reboot = server.snapshot('resources')['resources'][0]
             assert reboot['loading'] and not {'error', 'retry', 'failures'}.intersection(reboot)
+        """)
+
+    def test_route_change_retries_only_failed_remote_probes(self):
+        self.check("""
+            import threading
+            from collections import Counter
+            from unittest.mock import patch
+            stop = threading.Event()
+            calls = Counter()
+            recovered = threading.Event()
+            def sample(path, host, *args):
+                calls[host] += 1
+                if host == 'bjmu' and calls[host] > 1:
+                    recovered.set()
+                    return
+                raise collect.Unavailable('test')
+            with (
+                patch.object(collect, 'sample', side_effect=sample),
+                patch.object(collect.network.RouteMonitor, 'changed', side_effect=[False, True, False]),
+                patch.object(collect.subprocess, 'Popen') as launch,
+            ):
+                manager = threading.Thread(target=collect.manage_resources, args=(stop,), daemon=True)
+                manager.start()
+                try:
+                    assert recovered.wait(4), calls
+                    assert calls == {'bjmu': 2, 'local': 1}, calls
+                    assert not launch.called
+                finally:
+                    stop.set()
+                    manager.join(2)
+                assert not manager.is_alive() and not collect.RETRIES.waiting
+        """)
+
+    def test_manual_retry_endpoint_is_authenticated_bounded_and_deduplicated(self):
+        self.check("""
+            import threading, json
+            from collections import Counter
+            from unittest.mock import patch
+            from bjmu_code_panel import server
+            Path('config.json').write_text(json.dumps({
+                'bjmu': {'enabled': True, 'loginNodes': ['login01']},
+                'ssh': {'servers': {'demo': {'address':'example.org','user':'demo','port':22}}}
+            }), encoding='utf8')
+            collect.FILES.refresh()
+            stop = threading.Event()
+            attempts = Counter()
+            def sample(path, host, *args):
+                attempts[host] += 1
+                if host != 'local':
+                    raise collect.Unavailable('test')
+            def login(name):
+                attempts[name] += 1
+                if attempts[name] == 1:
+                    raise bjmu.Unavailable('test')
+                return {'login': {'name': name}}
+            def until(predicate):
+                end = time.monotonic() + 2
+                while not predicate() and time.monotonic() < end:
+                    time.sleep(.01)
+                assert predicate(), attempts
+            with (
+                patch.object(collect, 'sample', side_effect=sample),
+                patch.object(bjmu.Channel,'sample',side_effect=login),
+                patch.object(bjmu, 'LOGIN_START_DELAY', 0),
+                patch.object(collect.network.RouteMonitor, 'changed', return_value=False),
+                server.Server(('127.0.0.1',0), server.Handler) as srv,
+            ):
+                server.PORT = srv.server_port
+                server.HOST = '127.0.0.1:' + str(server.PORT)
+                server.URL = 'http://' + server.HOST
+                api = threading.Thread(target=srv.serve_forever,daemon=True)
+                api.start()
+                manager = threading.Thread(target=collect.manage_resources,args=(stop,),daemon=True)
+                manager.start()
+                try:
+                    until(lambda: len(collect.RETRIES.waiting) == 3)
+                    url = '/api/actions'
+                    token = server.call('/api/snapshot', view='resources')['snapshot']['token']
+                    body = {'action':'retryOffline'}
+                    for payload, auth, code in [(body, '', 403), (dict(body,host='arbitrary'), token, 400)]:
+                        try:
+                            server.call(url, payload, auth)
+                            raise AssertionError('invalid request accepted')
+                        except OSError as e:
+                            assert str(code) in str(e)
+                    assert server.call(url,body,token)['requested'] == 3
+                    assert server.call(url,body,token)['requested'] == 0
+                    # An immediate route notification must not repeat even a fast failure.
+                    assert collect.RETRIES.request(collect.collector_routes(),network=True) == 0
+                    until(lambda: len(collect.RETRIES.waiting) == 2 and attempts['login01'] == 2)
+                    assert attempts == {'bjmu':2, 'login01':2, 'local':1, 'demo':2}, attempts
+                    until(lambda: not collect.read(bjmu.LOGIN_CACHE).get('login_errors'))
+                finally:
+                    stop.set()
+                    manager.join(2)
+                    srv.shutdown()
+                    api.join(2)
+                assert not manager.is_alive() and not collect.RETRIES.waiting
         """)
 
     def test_transient_failure_never_advertises_cached_capacity(self):

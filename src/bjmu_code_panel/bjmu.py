@@ -60,7 +60,7 @@ def bridge_message(value, target):
 
 
 def retry_delay(failures):
-    return min(20 * 2 ** min(failures - 1, 4), 300)
+    return (20, 40, 60)[min(failures, 3) - 1]
 
 
 def failure(message, failures, delay):
@@ -194,7 +194,7 @@ class Channel:
         return value
 
 
-def login_worker(stop):
+def login_worker(stop, retries=None):
     """One serial login sweep, independent of the Slurm thread and its cache."""
     # Stagger initial authentication through the same bastion.
     if stop.wait(LOGIN_START_DELAY):
@@ -203,6 +203,7 @@ def login_worker(stop):
     data = login_snapshot(FILES.current[1]["cluster"], time.time())
     due = {}
     failed = 0
+    hold_until = last_start = 0
     retry_first = None
     previous = None
     try:
@@ -216,6 +217,7 @@ def login_worker(stop):
                 due = dict.fromkeys(nodes, 0)
                 previous = settings
                 retry_first = None
+                hold_until = 0
                 for key in ("logins", "login_errors"):
                     data[key] = {n: v for n, v in data[key].items() if n in due}
                 if data.get("primary", nodes[0]) != nodes[0]:
@@ -224,11 +226,24 @@ def login_worker(stop):
             started = time.monotonic()
             # Give a transient failure one prompt retry before resuming the sweep.
             name = retry_first or min(nodes, key=due.get)
-            remaining = due[name] - started
+            remaining = max(due[name], hold_until) - started
             if remaining > 0:
-                stop.wait(min(remaining, 2))
+                delay = min(remaining, 2)
+                errors = data["login_errors"]
+                if not errors or retries is None:
+                    stop.wait(delay)
+                elif retries.wait(LOGIN_KEY, stop, delay, last_start) and not stop.is_set():
+                    # Skip both the shared connection delay and individual node timers.
+                    # Recheck failed nodes serially, leaving healthy nodes on their schedule.
+                    hold_until = 0
+                    retry_first = next(node for node in nodes if node in errors)
+                    for node, issue in errors.items():
+                        due[node] = 0
+                        issue["retry"] = time.time()
+                    atomic(LOGIN_CACHE, data)
                 continue
             retry_first = None
+            last_start = started
             main = name == nodes[0]
             try:
                 result = channel.sample(name)
@@ -265,11 +280,10 @@ def login_worker(stop):
                 if main and data["storage"]:
                     data["storage"]["stale"] = True
                 due[name] = time.monotonic() + delay
+                hold_until = time.monotonic() + retry_delay(failed)
                 if count == failed == 1:
                     retry_first = name
             if not stop.is_set():
                 atomic(LOGIN_CACHE, data)
-            if failed:
-                stop.wait(retry_delay(failed))
     finally:
         channel.close()

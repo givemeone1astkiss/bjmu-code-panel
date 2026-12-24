@@ -10,12 +10,14 @@ import subprocess
 import threading
 import time
 
-from . import bjmu
+from . import bjmu, network
 from .configuration import CONFIG, FILES
 from .panel_paths import PROBES
 from .records import FINAL, RES, all_tasks, atomic, edit, read, sync_progress
+from .recovery import Retries
 
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+RETRIES = Retries()
 
 
 class Unavailable(Exception):
@@ -346,6 +348,18 @@ def targets(routes, display):
     return {**cluster, **routes, "local": None}
 
 
+def collector_routes():
+    connections, display, _ = FILES.current
+    routes = targets(connections, display)
+    if "bjmu" in routes:
+        routes[bjmu.LOGIN_KEY] = None
+    return routes
+
+
+def retry_offline():
+    return RETRIES.request(collector_routes())
+
+
 def interval(host, display=None):
     kind = host if host in ("bjmu", "local") else "ssh"
     return (display or FILES.current[1])["platforms"][kind]["intervalSeconds"]
@@ -472,7 +486,7 @@ def sample(path, host, channel, route=None, stop=None):
     return data
 
 
-def worker(host, stop, route=None):
+def worker(host, stop, route=None, retries=None):
     path = RES / (host + ".json")
     channel = bjmu.Channel(stop) if host == "bjmu" else None
     failures = 0
@@ -536,7 +550,12 @@ def worker(host, stop, route=None):
                     )
                 atomic(path, old)
             if failures:
-                stop.wait(delay)
+                if retries is None:
+                    stop.wait(delay)
+                elif retries.wait(host, stop, delay, started) and not stop.is_set():
+                    # The earlier deadline replaces the countdown, never the sample time.
+                    old["retry"] = time.time()
+                    atomic(path, old)
                 continue
             # Periods are start-to-start, including connection and login work.
             # Re-read settings while waiting. Rebase on each actual start so a
@@ -555,34 +574,36 @@ def worker(host, stop, route=None):
 def manage_resources(stop):
     # Keep one worker per configured host. Label edits don't reconnect any host.
     active = {}
+    monitor = network.RouteMonitor()
     try:
         while not stop.is_set():
             FILES.refresh()
-            connections, display, _ = FILES.current
-            routes = targets(connections, display)
-            if "bjmu" in routes:
-                routes[bjmu.LOGIN_KEY] = None
+            routes = collector_routes()
             for host, (route, cancel, thread) in list(active.items()):
                 if host not in routes or routes[host] != route:
-                    cancel.set()
+                    RETRIES.cancel(host, cancel)
                 if not thread.is_alive():
                     del active[host]
+            if monitor.changed():
+                RETRIES.request(routes, network=True)
             for host, route in routes.items():
                 if host in active:
                     continue
                 cancel = threading.Event()
                 if host == bjmu.LOGIN_KEY:
-                    thread = threading.Thread(target=bjmu.login_worker, args=(cancel,), daemon=True)
+                    thread = threading.Thread(
+                        target=bjmu.login_worker, args=(cancel, RETRIES), daemon=True
+                    )
                 else:
                     thread = threading.Thread(
-                        target=worker, args=(host, cancel, route), daemon=True
+                        target=worker, args=(host, cancel, route, RETRIES), daemon=True
                     )
                 active[host] = (route, cancel, thread)
                 thread.start()
             stop.wait(2)
     finally:
-        for _, cancel, _ in active.values():
-            cancel.set()
+        for host, (_, cancel, _) in active.items():
+            RETRIES.cancel(host, cancel)
         deadline = time.monotonic() + 4
         for _, _, thread in active.values():
             thread.join(max(0, deadline - time.monotonic()))

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from . import assets, bjmu, documents
 from .archiving import delete_project, delete_task
-from .collect import interval, route_tag, same_laptop_source, start, targets
+from .collect import interval, retry_offline, route_tag, same_laptop_source, start, targets
 from .configuration import CONFIG, CONFIG_DIR, FILES, platform_enabled
 from .records import (
     DATA,
@@ -369,6 +369,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send(200, dict(ok=True))
                 STOP.set()
                 return
+            if doc.get("action") == "retryOffline":
+                if set(doc) != {"action"}:
+                    raise ValueError("Unexpected retry options")
+                return self.send(200, dict(ok=True, requested=retry_offline()))
             t = action(doc)
             return self.send(200, dict(ok=True, id=t["id"]))
         except (ValueError, KeyError, TypeError) as e:

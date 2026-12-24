@@ -68,7 +68,9 @@ python panel.py open
 | BJMU HPC | WSL 中的 BHC 会话、Slurm、GPU 遥测和 Lustre 配额 | 集群 60 秒，登录节点巡检 300 秒 |
 | SSH Server | Windows OpenSSH 和远端 Linux 主机上的 Python 3 | 每台 20 秒，默认未配置主机 |
 
-网页默认每 5 秒读取本地快照。判断机器是否空闲时，请查看对应资源的 **Updated** 时间。各平台独立采样，连接失败后会延长重试间隔。
+网页默认每 5 秒读取本地快照。判断机器是否空闲时，请查看对应资源的 **Updated** 时间。点击右上角刷新按钮还会让正在等待重试的采集器提前重连。在线或正在采集的平台保持原有进度。连续点击会合并，关闭网页自动刷新时也会短暂跟进本次结果。
+
+服务约每 2 秒检查一次 Windows 网络状态和 IPv4 路由。检测到网络恢复或 VPN 路由变化时，会唤醒正在等待重试的远程采集器。网络状态和路由均未变化时，仍按计划重试。服务不会修改路由或启动 VPN。
 
 ### BJMU HPC
 
@@ -76,7 +78,7 @@ python panel.py open
 
 面板使用两条独立的 BHC 会话。第一条固定在 `bjmu.loginNodes` 的首个节点上查询 Slurm。第二条延后 30 秒启动，按 `bjmu.intervalSeconds` 采集首个登录节点及 Lustre 配额，按 `bjmu.loginScanSeconds` 巡检其余节点。登录节点切换失败时，Slurm 仍会按原周期更新。
 
-Slurm 首次采集失败时显示 **Retrying**，保留上次读数，并从 Agent 的可用资源列表中排除过期数据。连续两次失败才显示 **Offline**。重试间隔依次为 20、40、80、160 秒，之后最长 5 分钟，成功后恢复正常周期。资源页和服务日志（默认 `data/service.log`）会标出出错节点和采集阶段。
+Slurm 首次采集失败时显示 **Retrying**，保留上次读数，并从 Agent 的可用资源列表中排除过期数据。连续两次失败才显示 **Offline**。两条 BHC 会话失败后依次等待 20、40、60 秒，后续等待上限为 60 秒，成功后恢复正常周期。登录、节点切换和查询耗时另计。资源页和服务日志（默认 `data/service.log`）会标出出错节点和采集阶段。
 
 <details>
 <summary><strong>配置 BHC 与验证集群连接</strong></summary>

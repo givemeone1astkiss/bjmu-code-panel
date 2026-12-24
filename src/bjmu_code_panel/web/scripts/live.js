@@ -46,7 +46,7 @@ function liveHeader() {
   $('assetsLabel').textContent = uiLabel('assets', 'Assets');
   $('docLabel').textContent = uiLabel('doc', 'Doc');
   document.title = 'Coding Panel · ' + $('nav-' + screen).innerText.trim();
-  const refreshTitle = screen === 'assets' ? 'Refresh assets' : 'Refresh latest panel data';
+  const refreshTitle = 'Refresh panel and retry offline sources';
   $('refresh').title = refreshTitle;
   $('refresh').setAttribute('aria-label', refreshTitle);
   const folder = $('openProject');
@@ -212,20 +212,24 @@ async function pollLive(manual = false) {
   liveLoading = false;
   return true;
 }
+async function postAction(body) {
+  const response = await fetch('/api/actions', {
+    method: 'POST',
+    headers: { 'X-Panel': apiToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || 'The service restarted. Refresh and try again.');
+  return data;
+}
 async function mutate(body) {
   if (!apiToken) {
     toast('Connecting to the local service. Try again shortly.');
     return;
   }
   try {
-    const r = await fetch('/api/actions', {
-      method: 'POST',
-      headers: { 'X-Panel': apiToken, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(5000),
-    });
-    const data = await r.json();
-    if (!r.ok) throw Error(data.error || 'The service restarted. Refresh and try again.');
+    await postAction(body);
     if (body.action === 'openProject' || body.action === 'openConfig') return;
     if (body.action !== 'pin' && $('pane').open) $('pane').close();
     await pollLive();
