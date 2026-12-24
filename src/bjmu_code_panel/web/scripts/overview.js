@@ -37,6 +37,8 @@ function cardBars(gpus, gpuNodes, fresh) {
 const resourceHelp = {
   Online: 'The latest resource sample is current.',
   Loading: 'Waiting for the first resource sample.',
+  Retrying: 'The last check failed. Waiting for a new sample.',
+  Offline: 'Repeated checks failed. The last known readings are shown.',
   Stale: 'The latest readings could not be refreshed. Displayed values may be outdated.',
   Unavailable: 'The scheduler reports this node as unavailable for new jobs.',
 };
@@ -79,7 +81,7 @@ function compactStats(rows, cluster = false) {
        values,
        stamp,
      }) => `<button type="button" class="stat-grid stat${cluster ? ' partition' : ''}" data-action="${cluster ? 'focusPartition' : 'focusHost'}" data-host="${esc(id)}" aria-controls="machineDetails" aria-pressed="${resourceFocus[key] === id}" aria-label="${esc(name)} details">
-    <span class="machine-id"><span title="${esc(id)}"><i class="dot ${online ? '' : 'down'}"></i>${esc(name)}</span>${noteFor(id)}</span>
+    <span class="machine-id"><span title="${esc(id)}"><i class="dot ${stamp === 'Retrying' ? 'retrying' : online ? '' : 'down'}"></i>${esc(name)}</span>${noteFor(id)}</span>
     ${cluster ? metric(1, nodeCount, 'part-count') : ''}
     ${cluster ? `<span class="owner-short"><i class="small-only">Users </i>${users}</span>` : ''}
     <span class="g-read"><i class="small-only">${labels[cluster ? 3 : 1]} </i>${cardBars(gpu, gpuNodes, online)}</span>

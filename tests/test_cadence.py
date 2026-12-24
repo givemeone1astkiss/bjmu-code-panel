@@ -10,9 +10,13 @@ from textwrap import dedent
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
 CLOCK = """
-from bjmu_code_panel import collect
+import time
+from pathlib import Path
+Path('config.json').write_text('{"bjmu": {"enabled": true}}', encoding='utf8')
+from bjmu_code_panel import collect, bjmu
 
 class Clock:
+    strftime = staticmethod(time.strftime)
     now = 0
     stopped = False
     def monotonic(self):
@@ -39,7 +43,6 @@ def run(host, *durations):
             raise collect.Unavailable("Probe failed")
         return {}
     collect.sample = probe
-    collect.login_status = lambda *args: clock.wait(8)
     collect.worker(host, clock)
     return starts
 """
@@ -59,7 +62,7 @@ class CadenceTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_intervals_include_probe_and_login_costs(self):
+    def test_intervals_include_probe_costs(self):
         self.check("""
             assert run('local', 0.8, 1.5) == [0, 5, 10]
             assert run('server', 2, 7) == [0, 20, 40]
@@ -73,34 +76,158 @@ class CadenceTests(unittest.TestCase):
     def test_failures_back_off_from_finish_until_a_success(self):
         self.check("""
             assert run('server', -3, -5, 7, -2) == [0, 23, 68, 88, 110]
-            assert run('bjmu', -9) == [0, 309]
+            assert run('bjmu', -9, -2, 10, -1) == [0, 29, 71, 131, 152]
+            assert [bjmu.retry_delay(n) for n in range(1,8)] == [20,40,80,160,300,300,300]
             collect.interval = lambda host: 900
             assert run('server', -1) == [0, 901]
         """)
 
-    def test_slow_login_scan_resumes_after_primary_poll(self):
+    def test_login_scan_has_its_own_schedule_and_cache(self):
         self.check("""
-            clock = collect.time = Clock()
-            channel = collect.Slurm()
-            nodes = ['login01','login02','login03','login04']
-            channel.options = dict(loginNodes=nodes, loginScanSeconds=300)
+            from unittest.mock import patch
+            clock = bjmu.time = Clock()
+            config = bjmu.FILES.current[1]['cluster']
+            config.update(loginNodes=['login01','login02','login03'], loginScanSeconds=300)
+            cache = collect.RES / "bjmu.json"
+            collect.atomic(cache, {"sampled": 123, "online": True})
             seen = []
             def probe(node):
-                seen.append(node)
-                clock.wait(3 if node == nodes[0] else 20)
+                seen.append((node,clock.now))
+                if len(seen)>8:
+                    raise bjmu.Stopped()
+                clock.wait(3 if node=='login01' else 20)
                 return {'login': {'name': node}}
-            channel.sample = probe
-            data = {'logins': {}}
-            def scan(start):
-                clock.now = start + 10
-                collect.login_status(collect.RES / "bjmu.json", channel, data, clock, start)
-            scan(0)
-            assert seen == nodes[:3]
-            scan(60)
-            assert seen == nodes[:3] + [nodes[0], nodes[3]]
-            assert set(data["logins"]) == set(nodes)
-            scan(120)
-            assert seen[-2:] == [nodes[3], nodes[0]]
-            scan(300)
-            assert seen[-3:] == nodes[:3]
+            with patch.object(bjmu.Channel,'sample',side_effect=probe):
+                bjmu.login_worker(clock)
+            assert seen[:4]==[('login01',30),('login02',33),('login03',53),('login01',90)],seen
+            assert seen[7:]==[('login01',330),('login02',333)], seen
+            assert set(bjmu.login_snapshot(config,0)['logins']) == set(config['loginNodes'])
+            assert collect.read(cache) == {"sampled":123,"online":True}
+        """)
+
+    def test_disable_cancels_both_pending_requests(self):
+        self.check("""
+            import json
+            import threading
+            from unittest.mock import MagicMock, patch
+            entered = {key: threading.Event() for key in ('slurm', 'login')}
+            closed = {key: threading.Event() for key in entered}
+            def start(*args, **kwargs):
+                p = MagicMock()
+                def read():
+                    request = p.stdin.write.call_args.args[0]
+                    key = 'slurm' if isinstance(json.loads(request)['target'], list) else 'login'
+                    p.stdin.close.side_effect = closed[key].set
+                    entered[key].set()
+                    closed[key].wait(4)
+                    return b''
+                p.stdout.readline.side_effect=read
+                return p
+            stop = threading.Event()
+            with (
+                patch.object(bjmu, 'LOGIN_START_DELAY', 0),
+                patch.object(collect, 'local', side_effect=lambda pids: {'processes': {}}),
+                patch.object(collect.subprocess, 'Popen', side_effect=start) as launch,
+            ):
+                thread=threading.Thread(target=collect.manage_resources,args=(stop,),daemon=True)
+                thread.start()
+                try:
+                    assert all(event.wait(2) for event in entered.values())
+                    Path("config.json").write_text('{"bjmu":{"enabled":false}}', encoding="utf8")
+                    collect.FILES.refresh()
+                    assert all(event.wait(2) for event in closed.values())
+                    assert launch.call_count == 2
+                    assert not bjmu.LOGIN_CACHE.exists() and not (collect.RES/'bjmu.json').exists()
+                finally:
+                    stop.set()
+                    thread.join(2)
+                assert not thread.is_alive()
+        """)
+
+    def test_cold_start_reports_sanitized_diagnostics_and_resets_on_reboot(self):
+        self.check("""
+            from bjmu_code_panel import server
+            clock = bjmu.time = collect.time = server.time = Clock()
+            server.BOOT = clock.time()
+            failure = dict(stage='exit_prompt', node='login03', timeout_s=20,
+                           error='shell_timeout', detail='terminal transcript')
+            message = bjmu.bridge_message(failure, 'login04')
+            assert message == 'login03 → login04 · Exit prompt timed out (20s)'
+            failure.update(stage='slurm_probe', node='untrusted', timeout_s=50)
+            message = bjmu.bridge_message(failure, 'login01')
+            assert message == 'login01 · Slurm probe timed out (50s)'
+            seen = []
+            def sample(*args):
+                seen.append(server.snapshot('resources')['resources'][0])
+                if len(seen) < 3:
+                    raise bjmu.Unavailable(message)
+                clock.stopped = True
+            collect.sample = sample
+            collect.worker('bjmu', clock)
+            initial, transient, offline = seen
+            assert initial['loading'] and not initial.get('error')
+            assert transient['loading'] and transient['error'] == 'Slurm · ' + message
+            assert not offline['online'] and not offline['loading'] and offline['failures'] == 2
+            server.BOOT = clock.time()
+            reboot = server.snapshot('resources')['resources'][0]
+            assert reboot['loading'] and not {'error', 'retry', 'failures'}.intersection(reboot)
+        """)
+
+    def test_transient_failure_never_advertises_cached_capacity(self):
+        self.check("""
+            from bjmu_code_panel import server, capacity
+            clock = bjmu.time = collect.time = server.time = Clock()
+            server.BOOT=clock.time()
+            cache = collect.RES / 'bjmu.json'
+            collect.atomic(cache,dict(online=True,sampled=clock.time(),partitions=[]))
+            seen=[]
+            def sample(*args):
+                if len(seen)>4:
+                    raise SystemExit("Probe did not terminate")
+                doc=server.snapshot('resources')
+                row=doc['resources'][0]
+                state=capacity.summarize(doc)['sources']['bjmu']['state']
+                seen.append((row.get('failures'),state))
+                if len(seen) in (1,2):
+                    raise bjmu.Unavailable('login01 · Slurm probe timed out (50s)')
+                if len(seen)==3:
+                    collect.atomic(cache,dict(online=True,sampled=clock.time(),partitions=[]))
+                else:
+                    clock.stopped=True
+            collect.sample = sample
+            collect.worker('bjmu',clock)
+            assert seen==[(None,'online'),(1,'stale'),(2,'offline'),(None,'online')], seen
+        """)
+
+    def test_one_login_timeout_keeps_other_samples_and_recovers(self):
+        self.check("""
+            from unittest.mock import patch
+            from bjmu_code_panel import server
+            clock = bjmu.time = collect.time = server.time = Clock()
+            server.BOOT = clock.time()
+            config = bjmu.FILES.current[1]['cluster']
+            config.update(loginNodes=['login01','login02','login03'],loginScanSeconds=300)
+            collect.atomic(collect.RES/'bjmu.json',dict(online=True,sampled=clock.time(),partitions=[]))
+            attempts=[]
+            def sample(node):
+                attempts.append(node)
+                if len(attempts)==2:
+                    raise bjmu.Unavailable('login02 · Node switch timed out (30s)')
+                if len(attempts)==3:
+                    r=server.snapshot('resources')['resources'][0]
+                    observed.append(r)
+                    observed.append(clock.time())
+                if len(attempts)>3:
+                    raise bjmu.Stopped()
+                return {'login':dict(name=node)}
+            observed=[]
+            with patch.object(bjmu.Channel,'sample',side_effect=sample):
+                bjmu.login_worker(clock)
+            failed,now=observed
+            assert failed['online'] and not failed.get('error')
+            assert failed['login_errors']['login02']['retry']==now and failed['logins']['login02']['stale']
+            assert failed['logins']['login01']['sampled']==now-20
+            r=server.snapshot('resources')['resources'][0]
+            assert attempts==['login01','login02','login02','login03'],attempts
+            assert r['online'] and not r['login_errors'] and not r['logins']['login02'].get('stale')
         """)

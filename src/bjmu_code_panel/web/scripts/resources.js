@@ -46,8 +46,15 @@ function taskCells(tasks, owners, sampled, kind) {
 }
 // Elapsed time advances locally between samples. No extra server requests.
 function tickTaskTimes() {
-  if (screen !== 'resources' || document.hidden || !pageSeconds || fault) return;
+  if (screen !== 'resources' || document.hidden || fault) return;
   const now = Date.now() / 1000;
+  for (const el of document.querySelectorAll('#resourceSummary [data-retry]')) {
+    if (Number(el.dataset.retry) <= now) {
+      el.textContent = 'Retrying…';
+      delete el.dataset.retry;
+    }
+  }
+  if (!pageSeconds) return;
   for (const el of document.querySelectorAll('#resources .hardware:not(.lost) .run-time [data-since]')) {
     el.textContent = dur(Math.max(0, Math.floor(now - Number(el.dataset.since))));
   }
@@ -117,30 +124,37 @@ function resourceDetail(r, node) {
   const meta = node ? nodeLabels(node) : isSSH(id) ? displayEntry('servers', id) : {};
   const name = node ? meta.name : hostName(id),
     alias = meta.alias;
-  const flag =
-    r.loading || (node && !node.sampled && !r.error)
-      ? 'Loading'
-      : !r.online || node?.stale
-        ? 'Stale'
-        : unavailable(node)
-          ? 'Unavailable'
-          : 'Online';
+  const flag = node
+    ? node.issue || (unavailable(node) ? 'Unavailable' : 'Online')
+    : r.loading ? 'Loading' : !r.online ? 'Stale' : 'Online';
   const hint = resourceHelp[flag] + (host.sampled ? ' Last sample ' + date(host.sampled * 1000) : '');
   const content = host.sampled
     ? node
       ? nodeStats(node)
       : serverStats(r)
-    : !r.error
+    : flag === 'Loading'
       ? '<div class="blank">Waiting for data</div>'
       : '';
   return `<article class="sheet hardware${flag === 'Online' ? '' : ' lost'}" data-node="${esc(node?.name || r.host)}" aria-label="${esc(name === '-' ? alias : [name, alias].filter(Boolean).join(' '))}">
- <div class="machine-name">${ic(glyphByHost(r.host), 21)}<h2 title="${esc(id)}">${esc(name)}</h2>${alias ? `<span class="alias">${esc(alias)}</span>` : ''}${configNote(meta.note)}<span class="online" title="${esc(hint)}"><i class="dot"></i>${flag}</span></div>
+ <div class="machine-name">${ic(glyphByHost(r.host), 21)}<h2 title="${esc(id)}">${esc(name)}</h2>${alias ? `<span class="alias">${esc(alias)}</span>` : ''}${configNote(meta.note)}<span class="online" title="${esc(hint)}"><i class="dot${flag === 'Retrying' ? ' retrying' : ''}"></i>${flag}</span></div>
  ${content}</article>`;
 }
+function retryMessage(item) {
+  const retry = item.retry;
+  const label = retry > Date.now() / 1000 ? 'Retry at ' + time(retry * 1000) : 'Retrying…';
+  return esc(item.error) + (retry ? ` · <span data-retry="${esc(retry)}">${label}</span>` : '');
+}
 function resourceNotice(r) {
-  return r?.error
-    ? `<div class="notice">${ic('alert', 16)}${esc(r.error)}${r.retry ? ' · Retry ' + time(r.retry * 1000) : ''}</div>`
-    : '';
+  if (!r || fault) return '';
+  const messages = [];
+  if (r.error) messages.push((r.failures >= 2 ? 'Offline · ' : '') + retryMessage(r));
+  for (const item of Object.values(r.login_errors || {})) messages.push(retryMessage(item));
+  if (!messages.length) return '';
+  const [first, ...more] = messages;
+  const content = more.length
+    ? `<details><summary>${first} · +${more.length} more</summary>${more.map((msg) => `<div>${msg}</div>`).join('')}</details>`
+    : `<span>${first}</span>`;
+  return `<div class="notice">${ic('alert', 16)}${content}</div>`;
 }
 function clusterView(r) {
   if (!r) return {};
@@ -180,12 +194,15 @@ function renderResources() {
     : key === 'bjmu'
       ? clusterView(resources.find((r) => r.host === key))
       : hostView(key);
+  const expanded = $('resourceSummary').querySelector('.notice details[open]');
   replacePreserving(
     'resourceSummary',
     head +
       (warning ? `<div class="notice" role="status">${esc(warning)}</div>` : '') +
       (summary || (!details && !fault ? '<div class="blank">No resources</div>' : '')),
   );
+  const notice = $('resourceSummary').querySelector('.notice details');
+  if (expanded && notice) notice.open = true;
   // A new reading from another server must not replace the selected device's table.
   const list = $('machineDetails');
   list.hidden = !details;

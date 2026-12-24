@@ -64,7 +64,7 @@ with patch.object(collect.subprocess, 'Popen') as launch:
     configure(True)
     proc.stdout.readline.side_effect = None
     proc.stdout.readline.return_value = b'{"jobs": {}}'
-    channel = collect.Slurm()
+    channel = collect.bjmu.Channel()
     assert channel.sample([]) == {'jobs': {}}
     channel.close()
     assert launch.call_count == 2

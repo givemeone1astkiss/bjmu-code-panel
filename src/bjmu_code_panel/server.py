@@ -10,7 +10,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import assets, documents
+from . import assets, bjmu, documents
 from .archiving import delete_project, delete_task
 from .collect import interval, route_tag, same_laptop_source, start, targets
 from .configuration import CONFIG, CONFIG_DIR, FILES, platform_enabled
@@ -130,6 +130,7 @@ def snapshot(view=None):
             v = {}
         v.pop("port", None)  # Older SSH caches included connection metadata.
         if h == "bjmu":
+            v.update(bjmu.login_snapshot(display["cluster"], BOOT))
             accounting = v.pop("accounting", {})
             for task in rows:
                 if task.get("slurm") and task["status"] == "done" and not task.get("started"):
@@ -145,10 +146,11 @@ def snapshot(view=None):
             v.update(online=False, loading=True)
             v.pop("error", None)
             v.pop("retry", None)
+            v.pop("failures", None)
         elif not v.get("sampled"):
             v.setdefault("online", False)
             v.setdefault("loading", not v.get("error"))
-        elif ts - v["sampled"] > max(v["interval"] * 2.5, 25):
+        elif not v.get("stale") and ts - v["sampled"] > max(v["interval"] * 2.5, 25):
             if v.get("online"):
                 v.update(error="Waiting for new data", online=False)
         resources.append(v)
@@ -157,7 +159,18 @@ def snapshot(view=None):
         return dict(shared, tasks=names, resources=resources)
     reports = prepare_reports(rows, resources, display, hidden)
     if view == "overview":
-        keys = ("host", "online", "loading", "sampled", "interval", "attempt", "error", "retry")
+        keys = (
+            "host",
+            "online",
+            "loading",
+            "sampled",
+            "interval",
+            "attempt",
+            "error",
+            "retry",
+            "stale",
+            "failures",
+        )
         resources = [{k: r[k] for k in keys if k in r} for r in resources]
     else:
         shared.update(archive=str(PROJECTS), asset_revision=assets.revision(display))

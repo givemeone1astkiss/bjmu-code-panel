@@ -74,6 +74,10 @@ python panel.py open
 
 `bjmu.enabled` 是全局开关，默认 `true`。设为 `false` 或 `"disabled"` 后，面板停止 BHC 采集，并隐藏集群入口、任务和资产中的集群路径。已有档案留在本地，重新启用后可见。修改开关无需重启服务。
 
+面板使用两条独立的 BHC 会话。第一条固定在 `bjmu.loginNodes` 的首个节点上查询 Slurm。第二条延后 30 秒启动，按 `bjmu.intervalSeconds` 采集首个登录节点及 Lustre 配额，按 `bjmu.loginScanSeconds` 巡检其余节点。登录节点切换失败时，Slurm 仍会按原周期更新。
+
+Slurm 首次采集失败时显示 **Retrying**，保留上次读数，并从 Agent 的可用资源列表中排除过期数据。连续两次失败才显示 **Offline**。重试间隔依次为 20、40、80、160 秒，之后最长 5 分钟，成功后恢复正常周期。资源页和服务日志（默认 `data/service.log`）会标出出错节点和采集阶段。
+
 <details>
 <summary><strong>配置 BHC 与验证集群连接</strong></summary>
 

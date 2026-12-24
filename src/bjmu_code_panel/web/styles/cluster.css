@@ -88,6 +88,15 @@
 #resourceSummary > .notice {
   margin: 0 0 32px;
 }
+#resourceSummary .notice summary {
+  cursor: pointer;
+}
+#resources .dot.retrying {
+  background: var(--brand);
+}
+#resourceSummary .notice details > div {
+  margin-top: 6px;
+}
 /* The space between physical nodes stays larger than the space between cards. */
 .partition .bars.grouped {
   width: 148px;

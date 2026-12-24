@@ -84,6 +84,71 @@ assert.equal(lastExpiredEstimate(cleared), null);
             ["node", "-"], input=prelude + scripts + checks, encoding="utf8", timeout=10, check=True
         )
 
+    def test_independent_slurm_and_login_retries(self):
+        scripts = "\n".join(
+            (SCRIPTS / f"{name}.js").read_text(encoding="utf8")
+            for name in (
+                "icons",
+                "data",
+                "projects",
+                "reports",
+                "live",
+                "owners",
+                "overview",
+                "cluster",
+                "resources",
+            )
+        )
+        prelude = """
+const assert = require('assert').strict, location = {protocol:'http:'};
+const document = {querySelectorAll:()=>[]}, setInterval=()=>{};
+"""
+        checks = """
+const now = Date.now()/1000;
+const card = {index:0, load:0, owners:[], used:0, total:2048};
+const cluster = {loginNodes:['login01','login02'], loginScanSeconds:300, lustreMounts:['/lustre1']};
+const healthy = {host:'bjmu',online:true,sampled:now,interval:60,
+  partitions:[{name:'gpu',gpus:2,gpu:0,members:[
+    {name:'c01b01n01', gpus:1, devices:[card]},
+    {name:'c01b01n02', gpus:1, login_alias:'login02', devices:[card]}]}],
+  logins:{login01:{sampled:now},login02:{sampled:now, gpu:[card]}},
+  storage:{filesystems:{lustre1:{user:{used:25,limit:100,sampled:now}}}}};
+const mainError = {error:'Slurm · login01 · Probe timeout', retry:now+20, failures:1, stale:true};
+const retrying = {...healthy, ...mainError};
+const offline = {...retrying, online:false, failures:2, retry:now-2};
+const login = {error:'login02 · Menu <timeout>', retry:now+20, failures:1};
+function onWorktop(host) {
+  screen = 'overview';
+  acceptSnapshot({display:{cluster}, now, resources:[host],tasks:[
+    {id:'id',platform:'bjmu',name:'Job',status:'running',slurm:true,events:[],updated:now}]});
+  return stateOf(items[0]);
+}
+assert.equal(onWorktop(retrying),'running');
+assert.equal(onWorktop({...retrying,online:false, loading:true}),'running');
+assert.equal(onWorktop(offline),'lost');
+assert.equal(slurmIssue({...offline,error:null,loading:true}),'Loading');
+assert.equal(slurmIssue({...retrying,online:false,loading:true}),'Retrying');
+assert.match(clusterView(healthy).summary,/mini-track idle/);
+assert.match(clusterView(retrying).summary,/Retry at/);
+assert.doesNotMatch(clusterView(retrying).summary,/Offline|mini-track idle/);
+assert.match(clusterView(retrying).details,/Retrying/);
+assert.match(clusterView(offline).summary,/Offline · Slurm .*Retrying/);
+assert.doesNotMatch(clusterView(offline).summary,/Retry at|mini-track idle/);
+assert.match(storageRows(offline),/25%/);
+assert.match(resourceDetail(offline,clusterNodes(offline).find(n=>n.name==='login01')),/>Online</);
+const partial = {...healthy, login_errors:{login02:login}};
+assert.equal(onWorktop(partial),'running');
+assert.match(clusterView(partial).summary,/login02 · Menu &lt;timeout&gt;/);
+assert.doesNotMatch(clusterView(partial).summary,/Offline/);
+assert.equal(clusterView(partial).summary.match(/mini-track idle/g).length,1);
+assert.match(resourceNotice({...retrying,login_errors:partial.login_errors}),/<details>/);
+assert.equal(resourceNotice(healthy),'');
+assert.match(clusterView(healthy).summary,/mini-track idle/);
+"""
+        subprocess.run(
+            ["node", "-"], input=prelude + scripts + checks, encoding="utf8", timeout=10, check=True
+        )
+
     def test_disabling_bjmu_invalidates_cached_views(self):
         scripts = "\n".join(
             (SCRIPTS / f"{name}.js").read_text(encoding="utf8")

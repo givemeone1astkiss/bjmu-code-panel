@@ -142,6 +142,8 @@ def summarize(
         elif host.get("stale") or age is None or not 0 <= age <= max(host["interval"] * 2.5, 25):
             state = "stale"
         sources[name] = dict(state=state, age_s=round(age, 1) if age is not None else None)
+        if category == "bjmu" and host.get("error"):
+            sources[name].update({k: host[k] for k in ("error", "failures", "retry") if k in host})
         if state != "online":
             continue
         if category != "bjmu":

@@ -5,12 +5,12 @@ import ctypes.wintypes as wt
 import hashlib
 import json
 import os
-import queue
 import re
 import subprocess
 import threading
 import time
 
+from . import bjmu
 from .configuration import CONFIG, FILES
 from .panel_paths import PROBES
 from .records import FINAL, RES, all_tasks, atomic, edit, read, sync_progress
@@ -20,10 +20,6 @@ HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 class Unavailable(Exception):
     pass
-
-
-class ClusterStopped(Unavailable):
-    """An intentional shutdown must not write a failure or trigger a retry."""
 
 
 def win_pid(pid, details=False):
@@ -151,99 +147,6 @@ def remote(host, pids, route):
         )
         raise Unavailable(reason)
     return json.loads(proc.stdout.decode("utf8").split("PANEL_JSON=")[-1].splitlines()[0])
-
-
-class Slurm:
-    def __init__(self, stop=None):
-        self.stop = stop
-        self.proc = None
-        self.next_login_scan = 0
-        self.pending_logins = []
-        self.options = {}
-
-    def ensure_enabled(self):
-        if not FILES.current[1]["platforms"]["bjmu"]["enabled"] or (
-            self.stop is not None and self.stop.is_set()
-        ):
-            raise ClusterStopped("Cluster monitoring disabled")
-
-    def close(self):
-        p = self.proc
-        if p:
-            self.proc = None
-            try:
-                p.stdin.close()
-                p.wait(timeout=4)
-            except Exception:
-                if p.poll() is None:
-                    p.terminate()
-
-    def sample(self, ids, history=()):
-        if isinstance(ids, list):
-            config = FILES.current[1]["cluster"]
-            options = {k: config[k] for k in ("loginNodes", "loginScanSeconds", "lustreMounts")}
-            if self.options.get("loginNodes", [])[:1] != options["loginNodes"][:1]:
-                self.close()
-            if self.options != options:
-                self.next_login_scan = 0
-                self.pending_logins.clear()
-            self.options = options
-        self.ensure_enabled()
-        nodes = self.options["loginNodes"]
-        if not self.proc or self.proc.poll() is not None:
-            self.proc = subprocess.Popen(
-                ["wsl.exe", "-d", CONFIG["wsl"], "--exec", "python3", "./bridge.py", nodes[0]],
-                cwd=PROBES,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                creationflags=HIDDEN,
-            )
-        p = self.proc
-        request = {
-            "target": ids,
-            "history": history,
-            "nodes": nodes,
-            "mounts": self.options["lustreMounts"] if ids == nodes[0] else [],
-        }
-        self.ensure_enabled()
-        p.stdin.write((json.dumps(request) + "\n").encode())
-        p.stdin.flush()
-        result = queue.Queue(maxsize=1)
-
-        def receive():
-            try:
-                result.put(p.stdout.readline())
-            except OSError:
-                result.put(b"")
-
-        threading.Thread(target=receive, daemon=True).start()
-        # The bridge sees EOF when the worker closes its input. Don't hold
-        # the session open for a full network timeout after a config change.
-        deadline = time.monotonic() + 110
-        while True:
-            self.ensure_enabled()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise Unavailable("Cluster session timed out")
-            try:
-                line = result.get(timeout=min(0.5, remaining))
-                break
-            except queue.Empty:
-                continue
-        self.ensure_enabled()
-        if not line:
-            raise Unavailable("Cluster session disconnected")
-        value = json.loads(line)
-        if "error" in value:
-            raise Unavailable(
-                {
-                    "vpn": "Waiting for BJMU VPN",
-                    "shell_timeout": "Waiting for login or Slurm response",
-                    "channel": "Cluster session interrupted",
-                }.get(value["error"], "Data collection failed")
-            )
-        return value
 
 
 def summarize(nodes):
@@ -564,92 +467,24 @@ def sample(path, host, channel, route=None, stop=None):
             except ValueError:
                 pass
         reconcile_proc(data.pop("processes"), tracked, data.pop("process_starts", {}))
-    if channel:
-        data["logins"] = {
-            k: v
-            for k, v in previous.get("logins", {}).items()
-            if k in channel.options["loginNodes"]
-        }
-        data["storage"] = previous.get("storage", {})
     data.update(sampled=time.time(), online=True, host=host, interval=interval(host))
     atomic(path, data)
     return data
 
 
-def login_status(path, channel, data, stop, started):
-    # The first configured login node supplies quotas on every primary poll.
-    nodes = channel.options["loginNodes"]
-    if not channel.pending_logins and started >= channel.next_login_scan:
-        channel.pending_logins = nodes[1:]
-        channel.next_login_scan = started + channel.options["loginScanSeconds"]
-    # Slurm and login checks share one BHC terminal. Keep the remainder of a
-    # slow scan queued rather than serially delaying the next Slurm request.
-    switch_cost = 0
-    for name in (nodes[0], *channel.pending_logins):
-        if stop.is_set():
-            return
-        before = time.monotonic()
-        if name != nodes[0]:
-            if before + switch_cost + 2 >= started + interval("bjmu"):
-                return
-            channel.pending_logins.pop(0)
-        try:
-            result = channel.sample(name)
-        except ClusterStopped:
-            raise
-        except Exception:
-            channel.close()
-            if stop.is_set():
-                return
-            data["logins"].setdefault(name, {})["stale"] = True
-            atomic(path, data)
-            return
-        if stop.is_set():
-            return
-        if name != nodes[0]:
-            switch_cost = time.monotonic() - before
-        ts = time.time()
-        node = result.get("login", {})
-        if node.get("name") == name:
-            data["logins"][name] = dict(node, sampled=ts)
-        else:
-            data["logins"].setdefault(name, {})["stale"] = True
-        if name == nodes[0]:
-            storage = result.get("storage")
-            if storage:
-                old = data.get("storage", {})
-                for mount, rows in storage["filesystems"].items():
-                    for kind, value in rows.items():
-                        if value is not None:
-                            value["sampled"] = ts
-                        elif old.get(kind) == storage.get(kind):
-                            last = old.get("filesystems", {}).get(mount, {}).get(kind)
-                            if last:
-                                rows[kind] = dict(last, stale=True)
-                data["storage"] = dict(storage, sampled=ts)
-            elif data.get("storage"):
-                data["storage"]["stale"] = True
-        atomic(path, data)
-
-
 def worker(host, stop, route=None):
     path = RES / (host + ".json")
-    channel = Slurm(stop) if host == "bjmu" else None
+    channel = bjmu.Channel(stop) if host == "bjmu" else None
     failures = 0
     try:
         while not stop.is_set():
             started = time.monotonic()
             try:
-                data = sample(path, host, channel, route, stop)
+                sample(path, host, channel, route, stop)
                 if stop.is_set():
                     return
                 failures = 0
-                if channel:
-                    try:
-                        login_status(path, channel, data, stop, started)
-                    except (OSError, ValueError, KeyError, TypeError):
-                        channel.close()
-            except ClusterStopped:
+            except bjmu.Stopped:
                 return
             except Exception as e:
                 if stop.is_set():
@@ -659,7 +494,7 @@ def worker(host, stop, route=None):
                 failures += 1
                 msg = (
                     str(e)
-                    if isinstance(e, Unavailable)
+                    if isinstance(e, (Unavailable, bjmu.Unavailable))
                     else (
                         "Collection timed out"
                         if isinstance(e, subprocess.TimeoutExpired)
@@ -668,8 +503,8 @@ def worker(host, stop, route=None):
                 )
                 period = interval(host)
                 delay = min(max(period, 600), period * 2 ** min(4, failures - 1))
-                if host == "bjmu" and "VPN" not in msg:
-                    delay = max(300, delay)
+                if channel:
+                    delay = bjmu.retry_delay(failures)
                 try:
                     old = read(path, {})
                 except ValueError:
@@ -680,13 +515,25 @@ def worker(host, stop, route=None):
                     tag = route_tag(host, route)
                     if old.get("_route") != tag:
                         old = {"_route": tag}
-                old.update(
-                    host=host,
-                    online=False,
-                    error=msg,
-                    attempt=time.time(),
-                    retry=time.time() + delay,
-                )
+                if channel:
+                    # One failed refresh invalidates capacity but does not declare an outage.
+                    if not isinstance(e, bjmu.Unavailable):
+                        msg = f"{FILES.current[1]['cluster']['loginNodes'][0]} · {msg}"
+                    old.update(bjmu.failure("Slurm · " + msg, failures, delay))
+                    old.update(
+                        host=host,
+                        stale=True,
+                        online=failures == 1 and bool(old.get("sampled")),
+                        loading=failures == 1 and not old.get("sampled"),
+                    )
+                else:
+                    old.update(
+                        host=host,
+                        online=False,
+                        error=msg,
+                        attempt=time.time(),
+                        retry=time.time() + delay,
+                    )
                 atomic(path, old)
             if failures:
                 stop.wait(delay)
@@ -713,6 +560,8 @@ def manage_resources(stop):
             FILES.refresh()
             connections, display, _ = FILES.current
             routes = targets(connections, display)
+            if "bjmu" in routes:
+                routes[bjmu.LOGIN_KEY] = None
             for host, (route, cancel, thread) in list(active.items()):
                 if host not in routes or routes[host] != route:
                     cancel.set()
@@ -722,7 +571,12 @@ def manage_resources(stop):
                 if host in active:
                     continue
                 cancel = threading.Event()
-                thread = threading.Thread(target=worker, args=(host, cancel, route), daemon=True)
+                if host == bjmu.LOGIN_KEY:
+                    thread = threading.Thread(target=bjmu.login_worker, args=(cancel,), daemon=True)
+                else:
+                    thread = threading.Thread(
+                        target=worker, args=(host, cancel, route), daemon=True
+                    )
                 active[host] = (route, cancel, thread)
                 thread.start()
             stop.wait(2)

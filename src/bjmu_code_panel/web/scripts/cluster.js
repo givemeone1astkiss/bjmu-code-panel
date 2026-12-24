@@ -1,10 +1,17 @@
+function slurmIssue(r) {
+  if (fault) return 'Stale';
+  if (r.error && r.failures) return r.failures === 1 ? 'Retrying' : 'Offline';
+  if (r.loading) return 'Loading';
+  return !r.online || r.stale ? 'Stale' : '';
+}
 // Normalize both sources to the same GPU array used by SSH hosts.
 // Slurm CPU/GPU allocations remain separate from the measured percentages.
 function clusterNodes(r) {
   if (!r) return [];
   const config = display.cluster || {},
     logins = config.loginNodes || [];
-  const byName = new Map();
+  const byName = new Map(),
+    issue = slurmIssue(r);
   for (const part of r.partitions || []) {
     for (const n of part.members || []) {
       if (!n.name) continue;
@@ -17,6 +24,8 @@ function clusterNodes(r) {
   const aliases = new Map();
   for (const n of byName.values()) {
     if (n.login_alias) aliases.set(n.login_alias, n.name);
+    n.issue = issue || (n.stale ? 'Stale' : '');
+    n.stale = !!n.issue;
     const cards = new Map((n.devices || []).map((g) => [g.index, g]));
     n.gpuAlloc = n.gpu;
     n.cpuAlloc = n.cpu;
@@ -35,12 +44,17 @@ function clusterNodes(r) {
       alias = id === name ? '' : name,
       slurm = byName.get(id);
     const period = i ? Math.max(config.loginScanSeconds, r.interval) : r.interval;
-    const stale = v.stale || Date.now() / 1000 - (v.sampled || 0) > Math.max(period * 2 + 60, 160);
-    if (slurm && !v.sampled) {
+    const problem = r.login_errors?.[name];
+    if (slurm && !v.sampled && !problem) {
       byName.set(id, { ...slurm, name: id, alias, login: true });
       continue;
     }
-    const cards = new Map((slurm?.gpu || []).map((g) => [g.index, g]));
+    const expired = Date.now() / 1000 - (v.sampled || 0) > Math.max(period * 2 + 60, 160);
+    const stale = !!(fault || problem || v.stale || expired);
+    // A live login probe remains useful even during Slurm retries. Do not merge
+    // cached grants into its process list or claim those cards are unallocated.
+    const current = slurm?.stale ? null : slurm;
+    const cards = new Map((current?.gpu || []).map((g) => [g.index, g]));
     for (const [i, g] of (v.gpu || []).entries()) {
       const index = g.index ?? i,
         assigned = cards.get(index);
@@ -55,13 +69,14 @@ function clusterNodes(r) {
         ...assigned,
         ...g,
         index,
-        reserved: !!assigned?.owners?.length || !!(slurm?.gpuAlloc && assigned?.owners == null),
+        reserved:
+          slurm?.stale || !!assigned?.owners?.length || !!(current?.gpuAlloc && assigned?.owners == null),
         tasks,
         owners: g.owners ?? (assigned?.owners?.length ? assigned.owners : null),
       });
     }
     const gpu = [...cards.values()].sort((a, b) => a.index - b.index);
-    const users = v.owners?.map((a) => a.name) ?? slurm?.users;
+    const users = v.owners?.map((a) => a.name) ?? current?.users;
     byName.set(id, {
       ...v,
       name: id,
@@ -69,6 +84,7 @@ function clusterNodes(r) {
       alias,
       login: true,
       stale,
+      issue: problem && !fault ? 'Retrying' : !v.sampled ? 'Loading' : stale ? 'Stale' : '',
       gpu,
       users,
       slurmState: slurm?.state,
@@ -123,19 +139,15 @@ function partitionRow({ id, nodes, summary }, r) {
   const gpu = gpuNodes.flatMap((n) => n.gpu);
   const users = [...new Set(nodes.flatMap((n) => n.users || []))];
   const sampled = nodes.map((n) => n.sampled).filter(Number.isFinite);
-  const stale = !r.online || nodes.some((n) => n.stale || !n.sampled);
-  const stamp = r.loading
-    ? 'Loading'
-    : stale || !sampled.length
-      ? 'Stale'
-      : time(Math.min(...sampled) * 1000);
+  const issue = (summary && slurmIssue(r)) || nodes.find((n) => n.issue)?.issue;
+  const stamp = issue || (sampled.length ? time(Math.min(...sampled) * 1000) : 'Loading');
   return {
     id,
     name: displayEntry('partitions', id).name || id,
     gpu,
     stamp,
     users: namesText(users.length ? users : nodes.some((n) => n.users === null) ? null : []),
-    online: r.online && nodes.some((n) => n.sampled && !n.stale && !unavailable(n)),
+    online: nodes.some((n) => n.sampled && !n.stale && !unavailable(n)),
     gpuNodes,
     nodeCount: nodes.length,
     gpuAllocation: summary ? allocation(summary.gpu, summary.gpus) : '—',
@@ -158,7 +170,7 @@ function storageRows(r) {
      const v = s?.filesystems?.[fs]?.[k],
        ratio = v?.limit ? (100 * v.used) / v.limit : null;
      const stale =
-       !r?.online ||
+       fault ||
        s?.stale ||
        v?.stale ||
        Date.now() / 1000 - (v?.sampled || 0) > Math.max(r.interval * 2 + 60, 160);
