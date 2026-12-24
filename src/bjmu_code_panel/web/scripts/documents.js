@@ -4,29 +4,8 @@ const docView = {
   opened: '',
   page: '',
   last: new Map(),
-  request: null,
-  error: '',
   reload: 0,
 };
-async function loadDocs(manual = false) {
-  const state = docView;
-  if (state.request) return state.request;
-  state.request = (async () => {
-    try {
-      const res = await fetch('/api/docs', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      if (!res.ok) throw Error();
-      state.groups = await res.json();
-      state.error = '';
-      if (manual) state.reload++;
-    } catch {
-      state.error = 'Documents unavailable';
-    } finally {
-      state.request = null;
-      if (screen === 'doc') renderDocs();
-    }
-  })();
-  return state.request;
-}
 function docSelect(action, key) {
   const state = docView;
   if (action === 'docGroup') {
@@ -40,8 +19,8 @@ function docSelect(action, key) {
 }
 function renderDocs() {
   const state = docView,
-    groups = (state.groups || []).filter((g) => !archivedProjects.has(g.id));
-  const warning = fault || configWarning || state.error;
+    groups = state.groups || [];
+  const warning = fault || configWarning;
   $('docWarning').hidden = !warning;
   $('docWarning').textContent = warning;
   let group = groups.find((g) => g.id === state.project);

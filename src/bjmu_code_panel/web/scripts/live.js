@@ -2,6 +2,7 @@ const service = 'http://127.0.0.1:<!--PORT-->';
 const isServed = location.protocol === 'http:' && location.hostname === '127.0.0.1';
 let apiToken = '',
   resources = [],
+  resourceNames = new Map(),
   resourceSelect = 'bjmu',
   liveLoading = false;
 const average = (arr) => {
@@ -45,21 +46,18 @@ function liveHeader() {
   $('assetsLabel').textContent = uiLabel('assets', 'Assets');
   $('docLabel').textContent = uiLabel('doc', 'Doc');
   document.title = 'Coding Panel · ' + $('nav-' + screen).innerText.trim();
-  const refreshTitle = screen === 'assets' ? 'Refresh assets' : 'Refresh now';
+  const refreshTitle = screen === 'assets' ? 'Refresh assets' : 'Refresh latest panel data';
   $('refresh').title = refreshTitle;
   $('refresh').setAttribute('aria-label', refreshTitle);
   const folder = $('openProject');
   const chosen = screen === 'overview' ? projectFilter : screen === 'doc' ? docView.project : '';
-  const project = chosen ? projects.find((p) => p.id === chosen) : null;
+  const folders = screen === 'doc' ? docView.groups || [] : projects;
+  const project = chosen ? folders.find((p) => p.id === chosen) : null;
   folder.title = project ? 'Open project folder · ' + project.name : 'Open project folder';
   folder.setAttribute('aria-label', folder.title);
   folder.dataset.project = project?.id || '';
   $('clock').textContent = lastScan ? 'Updated ' + time(lastScan) : '';
-}
-function startLive() {
-  liveLoading = true;
-  navigate();
-  refresh(false);
+  $('clock').title = 'Last page refresh. Resource timestamps show when each host was sampled.';
 }
 function eventText(e, unit) {
   const v = e.changes;
@@ -78,23 +76,40 @@ function eventText(e, unit) {
   if (v.archived != null && !v.name) a.push(v.archived ? 'Archived' : 'Restored');
   return date(e.at * 1000) + '  ' + e.actor + '  ' + a.filter(Boolean).join(' · ');
 }
-function acceptSnapshot(doc) {
+function acceptSnapshot(doc, manual = false) {
   display = doc.display || {};
   pageSeconds = display.pageRefreshSeconds ?? 5;
   configWarning = doc.config_warning || '';
-  resources = doc.resources;
+  apiToken = doc.token;
+  fault = '';
+  if (screen === 'assets') {
+    assetView.items = doc.assets;
+    const ids = new Set(doc.assets.map((a) => a.id));
+    for (const id of assetView.open) if (!ids.has(id)) assetView.open.delete(id);
+    return;
+  }
+  if (screen === 'doc') {
+    docView.groups = doc.documents;
+    if (manual) docView.reload++;
+    return;
+  }
+  if (screen === 'resources') {
+    resources = doc.resources;
+    resourceNames = new Map(doc.tasks.map((t) => [t.id, taskName(t.id, t.name, t.project)]));
+    return;
+  }
   projects = doc.projects || [];
   projectRoot = doc.project_root || '';
   archivedProjects = new Set(projects.filter((p) => p.archived).map((p) => p.id));
   const available = doc.tasks.filter((t) => !archivedProjects.has(t.project_id));
-  apiToken = doc.token;
-  systems = resources.map((r) => systemFor(r.host));
+  const hosts = doc.resources;
+  systems = hosts.map((r) => systemFor(r.host));
   for (const t of available)
     if (!systems.some((s) => s.id === t.platform)) systems.push(systemFor(t.platform));
   summaries = systems.map((s, i) => ({
-    ts: resources[i]?.sampled * 1000,
-    off: resources[i] && !resources[i].online && !resources[i].loading,
-    absent: !resources[i],
+    ts: hosts[i]?.sampled * 1000,
+    off: hosts[i] && !hosts[i].online && !hosts[i].loading,
+    absent: !hosts[i],
   }));
   pinned = new Set();
   archived = new Set();
@@ -102,11 +117,8 @@ function acceptSnapshot(doc) {
     const p = systems.findIndex((s) => t.platform === s.id);
     const elapsed =
       (t.elapsed_s || 0) + (t.status === 'running' ? Math.max(0, doc.now - t.elapsed_at) : 0);
-    const stale =
-      t.slurm || t.watch_pid
-        ? !!(summaries[p].off || summaries[p].absent)
-        : doc.now - t.updated > (t.heartbeat_s || 300);
-    const off = stale && !finished(t);
+    const issue = taskIssue(t, summaries[p], systems[p].name, doc.now);
+    const off = !!issue;
     if (t.pinned) pinned.add(t.id);
     if (t.archived) archived.add(t.id);
     return {
@@ -121,40 +133,67 @@ function acceptSnapshot(doc) {
       elapsed: off ? t.elapsed_s : elapsed,
       lastEventAt: t.events.at(-1)?.at ?? t.created ?? 0,
       ended: t.ended ? t.ended * 1000 : null,
+      expiredAt: lastExpiredEstimate(t),
+      issue,
       off,
       desc: t.stage || t.detail,
       note: [t.reason, t.note].filter(Boolean).join(' · '),
       logs: t.events.map((e) => eventText(e, t.unit)),
     };
   });
-  fault = '';
   assembleReports(doc.reports, doc.now);
+}
+// Each screen has an independent base. Never edit cached rows to show a local error.
+const snapshots = new Map();
+function mergeSnapshot(base, response) {
+  if (response.snapshot) return response.snapshot;
+  if (!base || response.base !== base.revision) throw Error('Snapshot base changed');
+  const doc = { ...base.doc, ...response.fields };
+  for (const [name, patch] of Object.entries(response.changes)) {
+    const key = name === 'resources' ? 'host' : 'id';
+    const rows = new Map(doc[name].map((item) => [item[key], item]));
+    for (const item of patch.items) rows.set(item[key], item);
+    doc[name] = patch.order ? patch.order.map((id) => rows.get(id)) : [...rows.values()];
+    if (doc[name].some((item) => !item)) throw Error('Incomplete snapshot');
+  }
+  return doc;
 }
 // An older automatic refresh must not undo the state returned after a Worktop action.
 let snapshotRequest = 0;
 async function pollLive(manual = false) {
   const request = ++snapshotRequest;
+  const view = screen;
+  const base = snapshots.get(view);
+  const headers = { 'X-Panel-View': view };
+  if (base?.revision) headers['X-Panel-Since'] = base.revision;
   try {
-    const res = await fetch('/api/snapshot', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const res = await fetch('/api/snapshot', {
+      headers,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) throw Error();
-    const doc = await res.json();
-    if (request !== snapshotRequest) return;
+    const response = await res.json();
+    if (request !== snapshotRequest || view !== screen) return false;
+    const doc = mergeSnapshot(base, response);
     if (doc.service !== 'Coding Panel') throw Error();
-    acceptSnapshot(doc);
-    if (screen === 'assets' && (manual || assetView.revision !== doc.asset_revision)) await loadAssets();
-    if (screen === 'doc') await loadDocs(manual);
+    acceptSnapshot(doc, manual);
+    snapshots.set(view, { revision: response.revision, doc });
+    lastScan = Date.now();
   } catch {
-    if (request !== snapshotRequest) return;
+    if (request !== snapshotRequest || view !== screen) return false;
+    snapshots.delete(view);
     fault = 'Monitoring service offline';
     for (const t of [...items, ...reportTasks]) if (!finished(t)) t.off = true;
-    for (const r of resources) {
-      r.online = false;
-      r.loading = false;
-      r.error = 'Service disconnected';
-    }
-  } finally {
-    liveLoading = false;
+    resources = resources.map((r) => ({
+      ...r,
+      online: false,
+      loading: false,
+      error: 'Service disconnected',
+    }));
   }
+  liveLoading = false;
+  return true;
 }
 async function mutate(body) {
   if (!apiToken) {

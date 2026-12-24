@@ -29,33 +29,6 @@
     Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, 'PingFang SC', 'Microsoft YaHei UI',
     'Microsoft YaHei', sans-serif;
 }
-:root.dark {
-  color-scheme: dark;
-  --ground: #10131b;
-  --panel: #1a1e29;
-  --ink: #f0f4ff;
-  --text: #d5dded;
-  --muted: #a3afc5;
-  --sub: #9aa7bf;
-  --rule: #2d3445;
-  --soft: #1d2330;
-  --strong: #394359;
-  --hover: #252e41;
-  --brand: #89a6ff;
-  --primary: #466fee;
-  --bluebg: #223455;
-  --ok: #5de0ad;
-  --ok-dot: #36d99a;
-  --ok-bg: #18392f;
-  --red: #ff9494;
-  --red-bg: #48262f;
-  --amber: #f7c267;
-  --amber-bg: #3b301d;
-  --bar: #333c50;
-  --purple: #baa0ff;
-  --teal: #54dace;
-  --shadow: 0 1px 6px #0001;
-}
 * {
   box-sizing: border-box;
 }

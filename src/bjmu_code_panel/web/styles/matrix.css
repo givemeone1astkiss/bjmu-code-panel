@@ -117,13 +117,6 @@
 .hardware .usage .hpair {
   gap: 4px;
 }
-.dark .stat[aria-pressed='true'] {
-  background: var(--hover);
-}
-.dark .mini-track {
-  background: var(--bar);
-  box-shadow: none;
-}
 .mini-track.idle {
   background: #9be5b6;
   box-shadow:

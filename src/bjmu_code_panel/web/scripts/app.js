@@ -16,7 +16,11 @@ function saveTheme(dark) {
     localStorage.setItem('coding-panel-color', dark ? 'dark' : 'light');
   } catch {}
 }
-function stateTag(key) {
+function stateTag(key, issue = null) {
+  if (issue) {
+    const hint = esc(issue.title);
+    return `<span class="status lost" title="${hint}" aria-label="${hint}">${ic(issue.icon, 14)}${issue.label}</span>`;
+  }
   const glyph =
     key === 'running'
       ? '<i class="dot"></i>'
@@ -48,28 +52,35 @@ function updateTimeBar(node, progress) {
 function calendarDate(d) {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 }
-function finishCell(t, finish) {
-  if (finish == null) return '<span class="muted">—</span>';
+function finishCell(t, finish, estimate) {
+  if (finish == null) {
+    if (estimate?.expired && t.status === 'running')
+      return `<span class="estimate-expired" title="${esc(estimate.title)}">Expired</span>`;
+    return '<span class="muted">—</span>';
+  }
   const d = new Date(finish),
     clock = time(finish);
   const day = calendarDate(d);
   const label = finished(t) ? 'Actual finish' : 'Estimated finish';
-  return `<time datetime="${d.toISOString()}" aria-label="${label} ${day} ${clock}" title="${day} ${clock}">
-  <span>${clock}</span><small>${day}</small></time>`;
+  const title = day + ' ' + clock + (estimate ? ' · ' + estimate.title : '');
+  const indicator = estimate?.review ? ic('timer', 13, 'review-eta') : '';
+  return `<time datetime="${d.toISOString()}" aria-label="${label} ${esc(title)}" title="${esc(title)}">
+  <span>${clock}${indicator}</span><small>${day}</small></time>`;
 }
 // Tick active rows in place so keyboard focus and action buttons remain stable.
 let runningRows = [];
 function updateRowTime(node, task) {
-  const { elapsed, progress, finish } = taskTiming(task),
+  const { elapsed, progress, finish, estimate } = taskTiming(task),
     label = dur(elapsed);
   if (node.elapsedLabel !== label) {
     node.querySelector('.elapsed-value').textContent = label;
     node.elapsedLabel = label;
   }
   updateTimeBar(node.querySelector('.prog'), progress);
-  if (node.finishAt !== finish) {
-    node.querySelector('.finish').innerHTML = finishCell(task, finish);
+  if (node.finishAt !== finish || node.finishHint !== estimate?.title) {
+    node.querySelector('.finish').innerHTML = finishCell(task, finish, estimate);
     node.finishAt = finish;
+    node.finishHint = estimate?.title;
   }
 }
 function updateRunningRows() {
@@ -100,7 +111,7 @@ function row(t) {
   return `<div class="cols row${saved ? ' archived-row' : ''}" ${saved ? '' : `data-row="${k}"`}>
  <div class="task">${name}<span class="meta ellipsis" title="${project}">${project}</span></div>
  ${taskPlatforms(t)}
- <div class="tag">${stateTag(type)}</div>
+ <div class="tag">${stateTag(type, statusIssue(t))}</div>
  <div class="prog ${type}"></div>
  <div class="duration"><span class="mob">Elapsed </span><span class="elapsed-value"></span></div>
  <div class="finish"></div>
@@ -145,7 +156,7 @@ function render() {
   }
   updateLog();
   const lost = summaries.map((x, i) => (x.off && !x.absent ? systems[i].name : null)).filter(Boolean);
-  const warning = fault || configWarning || (lost.length ? 'Stale data · ' + lost.join(', ') : '');
+  const warning = fault || configWarning || (lost.length ? 'Offline · ' + lost.join(', ') : '');
   $('warning').hidden = !warning;
   $('warning').innerHTML = ic('info', 17) + '<div>' + esc(warning) + '</div>';
   const devices = new Set(systems.map((item) => item.device));
@@ -206,19 +217,24 @@ function navigate() {
     else a.removeAttribute('aria-current');
   });
   for (const id of ['overview', 'resources', 'assets', 'doc']) $(id).hidden = screen !== id;
-  if (screen === 'assets' && !liveLoading) loadAssets();
-  if (screen === 'doc' && !liveLoading) loadDocs();
   if ($('pane').open) $('pane').close();
-  clearAll();
+  liveLoading = !snapshots.has(screen);
   render();
   window.scrollTo(0, 0);
+  refresh(false, true);
 }
-function schedule() {
+function schedule(started = performance.now()) {
   clearTimeout(timer);
-  if (pageSeconds) timer = setTimeout(() => refresh(false), pageSeconds * 1000);
+  if (!pageSeconds || document.hidden) return;
+  const delay = Math.max(500, pageSeconds * 1000 - (performance.now() - started));
+  timer = setTimeout(() => refresh(false), delay);
 }
-async function refresh(user) {
-  if (busy) return;
+let refreshCycle = 0;
+async function refresh(user, navigation = false) {
+  if (busy && !navigation) return;
+  const cycle = ++refreshCycle;
+  const started = performance.now();
+  clearTimeout(timer);
   busy = true;
   $('refresh').disabled = true;
   if (user) {
@@ -228,19 +244,15 @@ async function refresh(user) {
     el.classList.add('spin');
   }
   try {
-    await pollLive(user);
-    if (!fault) lastScan = Date.now();
+    const current = await pollLive(user);
+    if (!current) return;
     render();
-    if (
-      user &&
-      !fault &&
-      !(screen === 'assets' && assetView.problem) &&
-      !(screen === 'doc' && docView.error)
-    )
-      toast('Refreshed · ' + time(lastScan));
+    if (user && !fault) toast('Refreshed · ' + time(lastScan));
   } finally {
-    busy = false;
-    $('refresh').disabled = false;
-    schedule();
+    if (cycle === refreshCycle) {
+      busy = false;
+      $('refresh').disabled = false;
+      schedule(started);
+    }
   }
 }

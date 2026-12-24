@@ -30,8 +30,15 @@ function detail(key) {
   dialogKey = key;
   updateDetail();
 }
-function setTaskTime(id, value) {
-  $(id).textContent = value ? time(value) : '—';
+function setTaskTime(id, value, estimate = null) {
+  const el = $(id);
+  if (el.displayedAt === value && el.hint === estimate?.title) return;
+  el.displayedAt = value;
+  el.hint = estimate?.title;
+  el.textContent = value ? time(value) : estimate?.expired ? 'Expired' : '—';
+  el.classList.toggle('estimate-expired', !!estimate?.expired);
+  el.title = estimate?.title || '';
+  if (value && estimate?.review) el.insertAdjacentHTML('beforeend', ic('timer', 13, 'review-eta'));
   $(id + 'Date').textContent = value ? calendarDate(new Date(value)) : '';
 }
 function updateTaskClock() {
@@ -39,13 +46,13 @@ function updateTaskClock() {
   if (!box || !$('pane').open || !dialogKey) return;
   const t = getTask(dialogKey);
   if (!t) return;
-  const { remaining, elapsed, departure, finish, progress } = taskTiming(t);
+  const { remaining, elapsed, departure, finish, progress, estimate } = taskTiming(t);
   const bar = $('detailProgress');
   bar.hidden = progress == null;
   updateTimeBar(bar, progress);
   $('taskElapsed').textContent = dur(elapsed);
-  setTaskTime('taskStart', departure);
-  setTaskTime('taskFinish', finish);
+  setTaskTime('taskStart', departure, t.status === 'queued' ? estimate : null);
+  setTaskTime('taskFinish', finish, t.status === 'running' ? estimate : null);
   $('taskRemaining').textContent =
     t.status === 'done' ? dur(0) : remaining == null ? '—' : dur(Math.ceil(remaining));
 }
@@ -63,10 +70,11 @@ function updateDetail() {
   const k = esc(t.key),
     logs = t.logs || [];
   const description = t.raw.description || (!t.raw.slurm && t.raw.detail) || '—';
-  const statusNote = t.off ? 'Stale' : t.status === 'running' || t.status === 'done' ? '' : t.note;
+  const issue = statusIssue(t);
+  const statusNote = issue?.title || (t.status === 'running' || t.status === 'done' ? '' : t.note);
   replacePreserving(
     'detail',
-    `<div class="hpair task-heading"><div><h2 class="detail-title">${esc(t.name)}</h2><span class="sub muted">${esc(t.raw.project || 'Unassigned')}</span></div>${stateTag(stateOf(t))}</div>
+    `<div class="hpair task-heading"><div><h2 class="detail-title">${esc(t.name)}</h2><span class="sub muted">${esc(t.raw.project || 'Unassigned')}</span></div>${stateTag(stateOf(t), issue)}</div>
  <section class="task-description"><h3>Description</h3><p>${esc(description)}</p></section>
  ${executionInfo(t)}
  <div class="metrics" id="taskTimes">

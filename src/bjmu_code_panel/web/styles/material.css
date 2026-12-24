@@ -76,18 +76,20 @@
   --input-active: inset 8px 8px 16px rgb(109 93 252 / 30%), inset -8px -8px 16px var(--color-highlight);
   --shadow: var(--raise);
 }
-/* The optional legacy night view is a separate flat theme. */
+/* Both palettes share the same surface, light direction and depth scale. */
 :root.dark {
-  --raise: none;
-  --recess: none;
-  --dim: none;
-  --press: none;
-  --input-active: 0 0 0 2px var(--brand);
-  --shadow: none;
+  color-scheme: dark;
+  --color-base: #212734;
+  --color-shadow-grey: #111620;
+  --color-highlight: #323b4d;
+  --color-blurple: #9eb6ff;
   --color-mint: #5de0ad;
   --color-coral: #ff9494;
-  --font: var(--font-sans);
-  --mono: var(--font-sans);
+  --ink: #f0f4ff;
+  --text: #d5dded;
+  --muted: #acb8ce;
+  --sub: #a3afc5;
+  --input-active: inset 8px 8px 16px #14203b, inset -8px -8px 16px var(--color-highlight);
 }
 html {
   scrollbar-gutter: auto;
@@ -271,9 +273,6 @@ button:active,
   background: var(--panel);
   box-shadow: var(--press);
   transform: none;
-}
-.dark :is(.btn, .ib, .mark, .tab.on, nav [aria-current], .choice[aria-pressed='true']) {
-  background: var(--hover);
 }
 main {
   padding-top: 40px;
@@ -638,6 +637,9 @@ dialog::backdrop {
   background: rgba(184, 188, 194, 0.45);
   backdrop-filter: blur(3px);
 }
+.dark dialog::backdrop {
+  background: rgb(8 12 20 / 58%);
+}
 .pane-head {
   padding: 24px 32px 16px;
   border: 0;
@@ -920,24 +922,4 @@ dialog::backdrop {
   padding: 48px 0;
   color: var(--muted);
   grid-column: 1/-1;
-}
-.dark .dial,
-.dark .track,
-.dark .logs,
-.dark .search,
-.dark .field input,
-.dark .field select {
-  background: var(--ground);
-}
-.dark .dial > span {
-  background: var(--soft);
-}
-.dark .row:hover {
-  background: var(--hover);
-}
-
-.dark .modal,
-.dark .drawer,
-.dark #toast {
-  background: var(--soft);
 }

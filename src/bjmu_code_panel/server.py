@@ -30,6 +30,7 @@ from .records import (
     taskpath,
 )
 from .reporting import prepare_reports, task_project_id, update_report_tasks
+from .updates import Versions
 
 PORT = int(CONFIG["port"])
 HOST = "127.0.0.1:" + str(PORT)
@@ -38,6 +39,7 @@ PAGE = DATA / "index.html"
 STOP = threading.Event()
 TOKEN = secrets.token_urlsafe(32)
 BOOT = time.time()
+VERSIONS = Versions()
 
 # Normalize earlier system labels in the API response only. Never rewrite task files or notes.
 OLD_LABELS = {
@@ -67,20 +69,46 @@ def normalize_labels(record):
         record["stage"] = "Verified"
 
 
-def snapshot():
+def snapshot(view=None):
     ts = time.time()
+    routes, display, warning = FILES.current
+    shared = dict(
+        now=ts,
+        display={k: v for k, v in display.items() if k != "assets"},
+        config_warning=warning,
+        service="Coding Panel",
+        token=TOKEN,
+    )
+    if view == "assets":
+        return dict(shared, assets=assets.catalog(display))
+    if view == "doc":
+        return dict(shared, documents=documents.catalog(reader=True))
     rows = all_tasks()
     projects = all_projects()
     for task in rows:
         task["project_id"] = task_project_id(task)
-    for doc in rows + projects:
-        normalize_labels(doc)
-        for event in doc.get("events", []):
-            normalize_labels(event)
-            if event.get("changes"):
-                normalize_labels(event["changes"])
+    hidden = {p["id"] for p in projects if p.get("archived")}
+    if view:
+        rows = [t for t in rows if t["project_id"] not in hidden]
+    if view == "overview":
+        for task in rows:
+            task.pop("samples", None)
+            if task.get("archived"):
+                task["events"] = task["events"][-1:]
+        projects = [
+            dict(id=p["id"], name=p["name"], archived=True, updated=p["updated"])
+            if p.get("archived")
+            else dict(id=p["id"], name=p["name"], events=p.get("events", []))
+            for p in projects
+        ]
+    if view != "resources":
+        for record in rows + projects:
+            normalize_labels(record)
+            for event in record.get("events", []):
+                normalize_labels(event)
+                if event.get("changes"):
+                    normalize_labels(event["changes"])
     resources = []
-    routes, display, warning = FILES.current
     for h in targets(routes, display):
         try:
             v = read(RES / (h + ".json"), {})
@@ -114,24 +142,22 @@ def snapshot():
             if v.get("online"):
                 v.update(error="Waiting for new data", online=False)
         resources.append(v)
-    reports = prepare_reports(
-        rows, resources, display, {p["id"] for p in projects if p.get("archived")}
-    )
-    revision = assets.revision(display)
-    display = {k: v for k, v in display.items() if k != "assets"}
+    if view == "resources":
+        names = [dict(id=t["id"], name=t["name"], project=t.get("project")) for t in rows]
+        return dict(shared, tasks=names, resources=resources)
+    reports = prepare_reports(rows, resources, display, hidden)
+    if view == "overview":
+        keys = ("host", "online", "loading", "sampled", "interval", "attempt", "error", "retry")
+        resources = [{k: r[k] for k in keys if k in r} for r in resources]
+    else:
+        shared.update(archive=str(PROJECTS), asset_revision=assets.revision(display))
     return dict(
-        now=ts,
+        shared,
         resources=resources,
         tasks=rows,
-        reports=reports,
-        archive=str(PROJECTS),
         projects=projects,
-        display=display,
-        config_warning=warning,
+        reports=reports,
         project_root=str(PROJECTS),
-        asset_revision=revision,
-        service="Coding Panel",
-        token=TOKEN,
     )
 
 
@@ -268,6 +294,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/":
             return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         if path == "/api/snapshot":
+            view = self.headers.get("X-Panel-View")
+            if view in ("overview", "resources", "doc", "assets"):
+                since = self.headers.get("X-Panel-Since")
+                return self.send(200, VERSIONS.response(view, snapshot(view), since))
             return self.send(200, snapshot())
         if path == "/api/docs":
             return self.send(200, documents.catalog(reader=True))

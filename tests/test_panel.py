@@ -383,6 +383,60 @@ assert records.read(records.taskpath('late'))==task
         self.assertEqual(self.agent("docs")[0]["documents"][0]["title"], "Result")
         self.cli("agent", "doc-init", "--project", "Test", "--title", "Result", success=False)
 
+    def test_view_data_and_incremental_changes(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+from unittest.mock import patch
+from bjmu_code_panel import records, server
+from bjmu_code_panel.updates import Versions
+history = Versions(limit=3)
+def poll(previous=None):
+    return history.response('overview', server.snapshot('overview'), previous)
+def register(uid):
+    records.edit(uid, dict(name=uid, project='Experiment', status='done',
+                           description='Test view revisions'), create=True)
+register('one')
+register('two')
+first = poll()
+rev = first['revision']
+idle = poll(rev)
+assert list(idle['fields']) == ['now'] and idle['changes'] == {} and idle['revision'] == rev
+assert 'samples' not in first['snapshot']['tasks'][0]
+assert all('partitions' not in r for r in first['snapshot']['resources'])
+records.edit('one', {'archived':True}, 'Worktop')
+archived = poll(rev)
+patch_one = archived['changes']['tasks']
+assert [t['id'] for t in patch_one['items']] == ['one']
+assert 'order' not in patch_one and patch_one['items'][0]['archived']
+assert 'display' not in archived['fields'] and 'reports' not in archived['changes']
+register('three')
+added = poll(archived['revision'])
+assert added['changes']['tasks']['order'][0] == 'three'
+assert len(added['changes']['tasks']['items']) == 1
+records.archive_project('experiment', True)
+hidden = poll(added['revision'])
+assert hidden['changes']['tasks'] == {'order':[], 'items':[]}
+assert 'snapshot' in poll(rev)  # old revision evicted
+assert len(server.snapshot()['tasks']) == 3  # compatibility API
+records.archive_project('experiment', False)
+resources = server.snapshot('resources')
+assert all(set(t) == {'id','name','project'} for t in resources['tasks'])
+assert 'projects' not in resources and 'reports' not in resources
+assert 'snapshot' in history.response('resources',resources,hidden['revision'])
+with patch.object(server, 'all_tasks', side_effect=AssertionError):
+    for name in ['assets', 'doc']:
+        doc = server.snapshot(name)
+        assert not set(doc).intersection({'tasks','resources','projects','reports'})
+doc = dict(now=1, resources=[{'host':'A'}, {'host':'B'}])
+rev = history.response('resources',doc,None)['revision']
+doc['resources'].reverse()
+delta = history.response('resources',doc,rev)
+assert delta['changes']['resources'] == {'order':['B','A'], 'items':[]}
+""",
+        )
+
     def test_local_service_without_probes(self):
         # Bind the HTTP service in a child, with all resource workers stubbed out.
         with socket.socket() as sock:
@@ -410,6 +464,20 @@ assert records.read(records.taskpath('late'))==task
                     break
                 time.sleep(0.1)
             self.assertIn("Running", self.cli("status").stdout)
+            from urllib.request import ProxyHandler, Request, build_opener
+
+            opener = build_opener(ProxyHandler({}))
+            url = f"http://127.0.0.1:{port}/api/snapshot"
+            headers = {"X-Panel-View": "overview"}
+            with opener.open(Request(url, headers=headers), timeout=5) as response:
+                first = json.load(response)
+            headers["X-Panel-Since"] = first["revision"]
+            with opener.open(Request(url, headers=headers), timeout=5) as response:
+                delta = json.load(response)
+            self.assertEqual(first["snapshot"]["service"], "Coding Panel")
+            self.assertEqual(delta["base"], first["revision"])
+            self.assertEqual(delta["changes"], {})
+            self.assertEqual(list(delta["fields"]), ["now"])
             self.assertIn("Stopped", self.cli("stop").stdout)
             self.assertEqual(child.wait(timeout=8), 0)
         finally:

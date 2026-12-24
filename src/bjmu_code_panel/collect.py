@@ -153,6 +153,7 @@ class Slurm:
     def __init__(self):
         self.proc = None
         self.next_login_scan = 0
+        self.pending_logins = []
         self.options = {}
 
     def close(self):
@@ -174,6 +175,7 @@ class Slurm:
                 self.close()
             if self.options != options:
                 self.next_login_scan = 0
+                self.pending_logins.clear()
             self.options = options
         nodes = self.options["loginNodes"]
         if not self.proc or self.proc.poll() is not None:
@@ -551,22 +553,36 @@ def sample(path, host, channel, route=None, stop=None):
     return data
 
 
-def login_status(path, channel, data, stop):
+def login_status(path, channel, data, stop, started):
     # The first configured login node supplies quotas on every primary poll.
     nodes = channel.options["loginNodes"]
-    due = time.monotonic() >= channel.next_login_scan
-    if due:
-        channel.next_login_scan = time.monotonic() + channel.options["loginScanSeconds"]
-    for name in nodes if due else nodes[:1]:
+    if not channel.pending_logins and started >= channel.next_login_scan:
+        channel.pending_logins = nodes[1:]
+        channel.next_login_scan = started + channel.options["loginScanSeconds"]
+    # Slurm and login checks share one BHC terminal. Keep the remainder of a
+    # slow scan queued rather than serially delaying the next Slurm request.
+    switch_cost = 0
+    for name in (nodes[0], *channel.pending_logins):
         if stop.is_set():
             return
+        before = time.monotonic()
+        if name != nodes[0]:
+            if before + switch_cost + 2 >= started + interval("bjmu"):
+                return
+            channel.pending_logins.pop(0)
         try:
             result = channel.sample(name)
         except Exception:
             channel.close()
+            if stop.is_set():
+                return
             data["logins"].setdefault(name, {})["stale"] = True
             atomic(path, data)
             return
+        if stop.is_set():
+            return
+        if name != nodes[0]:
+            switch_cost = time.monotonic() - before
         ts = time.time()
         node = result.get("login", {})
         if node.get("name") == name:
@@ -597,6 +613,7 @@ def worker(host, stop, route=None):
     failures = 0
     try:
         while not stop.is_set():
+            started = time.monotonic()
             try:
                 data = sample(path, host, channel, route, stop)
                 if stop.is_set():
@@ -604,7 +621,7 @@ def worker(host, stop, route=None):
                 failures = 0
                 if channel:
                     try:
-                        login_status(path, channel, data, stop)
+                        login_status(path, channel, data, stop, started)
                     except (OSError, ValueError, KeyError, TypeError):
                         channel.close()
             except Exception as e:
@@ -622,7 +639,8 @@ def worker(host, stop, route=None):
                         else "Monitoring temporarily unavailable"
                     )
                 )
-                delay = min(600, interval(host) * 2 ** min(4, failures - 1))
+                period = interval(host)
+                delay = min(max(period, 600), period * 2 ** min(4, failures - 1))
                 if host == "bjmu" and "VPN" not in msg:
                     delay = max(300, delay)
                 try:
@@ -646,11 +664,12 @@ def worker(host, stop, route=None):
             if failures:
                 stop.wait(delay)
                 continue
-            # Re-read the period while waiting, without reconnecting healthy sessions.
-            finished = time.monotonic()
-            elapsed = max(0, time.time() - data["sampled"]) if channel else 0
+            # Periods are start-to-start, including connection and login work.
+            # Re-read settings while waiting. Rebase on each actual start so a
+            # slow probe or a suspended laptop never triggers a catch-up burst.
+            earliest = time.monotonic() + 0.25
             while not stop.is_set():
-                remaining = finished + max(2, interval(host) - elapsed) - time.monotonic()
+                remaining = max(earliest, started + interval(host)) - time.monotonic()
                 if remaining <= 0:
                     break
                 stop.wait(min(remaining, 2))

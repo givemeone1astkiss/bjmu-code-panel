@@ -67,7 +67,7 @@
 .dark .quota.high:not(.stale) b {
   color: var(--color-coral);
 }
-#partitionNodes > .hardware {
+#machineDetails > .hardware {
   min-width: 0;
 }
 .hardware .machine-name :is(h2, .alias) {
@@ -85,7 +85,7 @@
 .hardware .usage b {
   text-align: right;
 }
-#resources > .notice {
+#resourceSummary > .notice {
   margin: 0 0 32px;
 }
 /* The space between physical nodes stays larger than the space between cards. */

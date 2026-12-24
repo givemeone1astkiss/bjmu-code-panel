@@ -179,12 +179,13 @@ document.addEventListener('keydown', (e) => {
   }
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && pageSeconds && Date.now() - lastScan > pageSeconds * 1000) refresh(false);
+  clearTimeout(timer);
+  if (!document.hidden && pageSeconds) refresh(false);
 });
 let startDark = false;
 try {
   startDark = localStorage.getItem('coding-panel-color') === 'dark';
 } catch {}
 saveTheme(startDark);
-if (isServed) startLive();
+if (isServed) navigate();
 else location.replace(service + '/' + location.hash);

@@ -28,7 +28,7 @@ function taskCells(tasks, owners, sampled, kind) {
   for (const run of rows) {
     const id = run.job ? 'slurm-' + run.job : run.task_id;
     const ref = run.job ? 'Job ' + run.job : run.pid ? 'PID ' + run.pid : '';
-    const label = (id && getTask(id)?.name) || run.name || ref || '—';
+    const label = (id && resourceNames.get(id)) || run.name || ref || '—';
     const title = [label, run.user, ref].filter(Boolean).join(' · ');
     users.push(`<span title="${esc(run.user || 'Invisible')}">${ownerName(run.user || null)}</span>`);
     names.push(`<span title="${esc(title)}">${esc(label)}</span>`);
@@ -143,31 +143,29 @@ function resourceNotice(r) {
     : '';
 }
 function clusterView(r) {
-  if (!r) return '';
+  if (!r) return {};
   const groups = partitionGroups(r);
   const current = groups.find((g) => g.id === resourceFocus.bjmu) || groups[0];
   const panel = clusterPanel(r) + resourceNotice(r);
-  if (!current) return panel + (r.error ? '' : '<div class="sheet blank">Waiting for nodes</div>');
+  if (!current)
+    return { summary: panel + (r.error ? '' : '<div class="sheet blank">Waiting for nodes</div>') };
   resourceFocus.bjmu = current.id;
-  return (
-    panel +
-    compactStats(
-      groups.map((g) => partitionRow(g, r)),
-      true,
-    ) +
-    `<section class="machine-list" id="partitionNodes" aria-label="${esc(displayEntry('partitions', current.id).name || current.id)} nodes">${current.nodes.map((node) => resourceDetail(r, node)).join('')}</section>`
-  );
+  return {
+    summary: panel + compactStats(groups.map((g) => partitionRow(g, r)), true),
+    label: (displayEntry('partitions', current.id).name || current.id) + ' nodes',
+    details: current.nodes.map((node) => resourceDetail(r, node)).join(''),
+  };
 }
 function hostView(key) {
   const group = resources.filter((r) => (key === 'ssh' ? isSSH(r.host) : r.host === 'local'));
   const current = group.find((r) => r.host === resourceFocus[key]) || group[0];
-  if (!current) return '';
+  if (!current) return {};
   resourceFocus[key] = current.host;
-  return (
-    (key === 'ssh' ? compactStats(group.map(sshRow)) : '') +
-    resourceNotice(current) +
-    `<div class="machine-list">${resourceDetail(current)}</div>`
-  );
+  return {
+    summary: (key === 'ssh' ? compactStats(group.map(sshRow)) : '') + resourceNotice(current),
+    label: hostName(current.host),
+    details: resourceDetail(current),
+  };
 }
 function renderResources() {
   const groups = [...new Set(resources.map((r) => (isSSH(r.host) ? 'ssh' : r.host)))];
@@ -177,16 +175,21 @@ function renderResources() {
   const head = `<div class="resource-bar"><div class="res-tabs" role="group" aria-label="Platforms">${groups.map((k) => `<button class="choice" data-action="sourceTab" data-host="${k}" aria-pressed="${key === k}"><span>${esc(platformName(k))}</span></button>`).join('')}</div>
  ${configNote(displayEntry('platforms', key).note)}
  </div>`;
-  const body = liveLoading
-    ? '<div class="boot">Loading</div>'
+  const { summary, details, label } = liveLoading
+    ? { summary: '<div class="boot">Loading</div>' }
     : key === 'bjmu'
       ? clusterView(resources.find((r) => r.host === key))
       : hostView(key);
   replacePreserving(
-    'resources',
+    'resourceSummary',
     head +
       (warning ? `<div class="notice" role="status">${esc(warning)}</div>` : '') +
-      (body || (!fault ? '<div class="blank">No resources</div>' : '')),
+      (summary || (!details && !fault ? '<div class="blank">No resources</div>' : '')),
   );
+  // A new reading from another server must not replace the selected device's table.
+  const list = $('machineDetails');
+  list.hidden = !details;
+  list.setAttribute('aria-label', label || 'Device details');
+  replacePreserving('machineDetails', details || '');
   tickTaskTimes();
 }

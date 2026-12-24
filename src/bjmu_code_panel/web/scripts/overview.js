@@ -72,7 +72,7 @@ function compactStats(rows, cluster = false) {
        gpuAllocation,
        values,
        stamp,
-     }) => `<button type="button" class="stat-grid stat${cluster ? ' partition' : ''}" data-action="${cluster ? 'focusPartition' : 'focusHost'}" data-host="${esc(id)}" ${cluster ? 'aria-controls="partitionNodes"' : ''} aria-pressed="${resourceFocus[key] === id}" aria-label="${esc(name)} details">
+     }) => `<button type="button" class="stat-grid stat${cluster ? ' partition' : ''}" data-action="${cluster ? 'focusPartition' : 'focusHost'}" data-host="${esc(id)}" aria-controls="machineDetails" aria-pressed="${resourceFocus[key] === id}" aria-label="${esc(name)} details">
     <span class="machine-id"><span title="${esc(id)}"><i class="dot ${online ? '' : 'down'}"></i>${esc(name)}</span>${noteFor(id)}</span>
     ${cluster ? metric(1, nodeCount, 'part-count') : ''}
     ${cluster ? `<span class="owner-short"><i class="small-only">Users </i>${users}</span>` : ''}

@@ -2,38 +2,12 @@
 const assetView = {
   kind: 'dataset',
   items: null,
-  revision: null,
-  problem: '',
-  request: null,
   open: new Set(),
 };
 const assetKind = (k) =>
   k === 'dataset' ? uiLabel('datasets', 'Datasets') : uiLabel('models', 'Models');
 const assetDevice = (l) => hostName(l.platform) + (l.distro ? ' · WSL ' + l.distro : '');
 const normalizeAsset = (s) => s.toLowerCase().replace(/[\s_-]+/g, '');
-
-async function loadAssets() {
-  if (assetView.request) return assetView.request;
-  assetView.request = (async () => {
-    try {
-      const r = await fetch('/api/assets', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-      if (!r.ok) throw Error();
-      const data = await r.json();
-      assetView.items = data.assets;
-      assetView.revision = data.revision;
-      assetView.problem = '';
-      const ids = new Set(data.assets.map((a) => a.id));
-      for (const id of assetView.open) if (!ids.has(id)) assetView.open.delete(id);
-    } catch {
-      assetView.problem = 'Assets unavailable';
-      assetView.revision = null;
-    } finally {
-      assetView.request = null;
-      if (screen === 'assets') renderAssets();
-    }
-  })();
-  return assetView.request;
-}
 
 function matchAsset(a, terms) {
   if (!terms.length) return true;
@@ -67,7 +41,7 @@ function renderAssets() {
   const state = assetView,
     kind = state.kind,
     items = state.items || [];
-  const warning = fault || configWarning || state.problem;
+  const warning = fault || configWarning;
   $('assetWarning').hidden = !warning;
   $('assetWarning').textContent = warning;
   replacePreserving(
