@@ -8,6 +8,7 @@ const labels = {
   done: 'Done',
   unknown: 'Unknown',
   lost: 'Stale',
+  archived: 'Archived',
 };
 const uid = (p, id) => p + '/' + id,
   pad = (i) => String(i).padStart(2, '0');
@@ -72,8 +73,8 @@ let pinned = new Set(),
 function stateOf(t) {
   return t.off && !finished(t) ? 'lost' : t.status;
 }
-function visibleTasks() {
-  return tasksForScreen().filter((t) =>
+function visibleTasks(tasks) {
+  return tasks.filter((t) =>
     sourcesOf(t).some(
       (m) =>
         (!projectFilter || projectOf(m) === projectFilter) &&
@@ -85,7 +86,7 @@ function sortedTasks(list) {
   const query = $('q').value.trim().toLowerCase();
   const filtered = list.filter(
     (t) =>
-      (tab === 'all' || tab === stateOf(t)) &&
+      (tab === 'all' || tab === 'archived' || tab === stateOf(t)) &&
       (!query ||
         [t.name, t.raw.name, t.id, t.desc, t.raw.description, t.raw.detail, t.raw.reason, sourceText(t)]
           .join(' ')
@@ -94,7 +95,7 @@ function sortedTasks(list) {
   );
   return filtered.sort(
     (a, b) =>
-      Number(pinned.has(b.key)) - Number(pinned.has(a.key)) ||
+      (tab !== 'archived' && Number(pinned.has(b.key)) - Number(pinned.has(a.key))) ||
       b.lastEventAt - a.lastEventAt ||
       a.key.localeCompare(b.key),
   );

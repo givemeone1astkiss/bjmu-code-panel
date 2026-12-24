@@ -155,6 +155,107 @@ assert len(records.all_tasks())==3
 """,
         )
 
+    def test_archived_task_delete_scopes_and_group_membership(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+from bjmu_code_panel import records, reporting, server
+from unittest.mock import patch
+def delete(t, **overrides):
+    payload = dict(action='deleteTask', id=t['id'], revision=t['revision'], created=t['created'])
+    return server.action({**payload, **overrides})
+def reject(t, **overrides):
+    try:
+        delete(t, **overrides)
+    except ValueError:
+        return
+    raise AssertionError('Unexpected deletion')
+ids = ['alpha', 'beta', 'gamma']
+for uid in ids:
+    records.edit(uid, dict(name=uid, description='Check deletion', project='Study', status='done'), create=True)
+reporting.change_report('group', 'Group', 'Results', ids)
+path = records.taskpath('alpha')
+log = path.with_name('events.jsonl')
+extra = path.with_name('extra.txt')
+extra.write_text('preserve me')
+reject(records.read(path))
+t = records.edit('alpha', {'archived': True})
+reject(t, id='../alpha')
+reject(t, path=str(path))
+reject(t, created=t['created'] - 1)
+reject(t, revision=True)
+records.edit('alpha', {'archived': False})
+reject(t)
+current = records.edit('alpha', {'archived': True})
+reject(t)
+records.archive_project('study', True)
+reject(current)
+records.archive_project('study', False)
+with patch("bjmu_code_panel.archiving.project_entry", side_effect=ValueError):
+    reject(current)
+assert records.read(path) == current and 'alpha' in records.project_by_id('study')['tasks']
+assert reporting.reports()['group']['members'] == ids
+original = log.read_bytes()
+assert delete(current)['id'] == 'alpha'
+assert not path.exists() and log.read_bytes() == original and extra.read_text() == 'preserve me'
+assert set(records.project_by_id('study')['tasks']) == {'beta', 'gamma'}
+assert records.project_by_id('study')['events'][-1]['action'] == 'detach'
+assert reporting.reports()['group']['members'] == ['beta', 'gamma']
+reject(current)
+reporting.update_report_tasks('group', ['beta', 'gamma'], 'archived', True)
+delete(records.read(records.taskpath('beta')))
+assert not reporting.reports() and records.read(records.taskpath('gamma'))['archived']
+""",
+        )
+
+    def test_archived_project_deletion_and_restore(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+from bjmu_code_panel import records, reporting, server
+def request(p):
+    return dict(action='deleteProject', project=p['id'], updated=p['updated'])
+def reject(p, **overrides):
+    try:
+        server.action({**request(p), **overrides})
+    except ValueError:
+        return
+    raise AssertionError('Unexpected project deletion')
+for uid in ['a', 'b', 'c', 'd']:
+    records.edit(uid,dict(name=uid, description='Check project', project='Study' if uid in 'ab' else 'Other',
+        status='queued' if uid=='a' else 'done'),create=True)
+records.edit('b', {'archived':True})
+reporting.change_report('group', 'Group', 'Results', ['a','b','c','d'])
+folder = records.project_folder('Study')
+article = folder/'doc'/'Test'/'index.html'
+article.parent.mkdir()
+article.write_text('Page')
+reject(records.project_by_id('study'))
+old = records.archive_project('study', True)
+assert server.snapshot()['reports'][0]['members'] == ['c','d']
+reject(old)
+records.edit('a', {'status':'done'})
+reject(old)
+server.action(dict(action='archiveProject',project='study',value=False))
+assert server.snapshot()['reports'][0]['members'] == ['a','c','d']
+assert records.read(records.taskpath('b'))['archived']
+p = records.archive_project('study', True)
+reject(p, project='../study')
+reject(p, path=str(folder))
+reject(p, updated=p['updated']-1)
+assert server.action(request(p)) == {'id':'study'}
+assert not folder.exists() and not records.project_by_id('study')
+assert {t['id'] for t in records.all_tasks()} == {'c','d'}
+assert reporting.reports()['group']['members'] == ['c','d']
+saved, = (records.PROJECTS/'.trash').iterdir()
+assert (saved/'doc'/'Test'/'index.html').read_text() == 'Page'
+assert (saved/'tasks'/'b'/'task.json').exists() and (saved/'events.jsonl').exists()
+reject(p)
+""",
+        )
+
     def test_job_start_times(self):
         self.cli("init")
         self.invoke(

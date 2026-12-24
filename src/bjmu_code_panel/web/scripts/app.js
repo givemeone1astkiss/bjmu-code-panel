@@ -76,6 +76,8 @@ function updateRunningRows() {
   for (const { node, task } of runningRows) updateRowTime(node, task);
 }
 function rowActions(t) {
+  if (archived.has(t.key))
+    return `<div class="row-actions">${archiveTools('Task', t.key, t.name)}</div>`;
   const k = esc(t.key),
     name = esc(t.name),
     pin = pinned.has(t.key);
@@ -90,8 +92,13 @@ function row(t) {
   const k = esc(t.key),
     type = stateOf(t),
     project = esc(t.raw.project || 'Unassigned');
-  return `<div class="cols row" data-row="${k}">
- <div class="task"><button class="open-name" data-action="details" aria-haspopup="dialog" data-key="${k}" title="${esc(t.name)}"><span class="ellipsis">${esc(t.name)}</span></button><span class="meta ellipsis" title="${project}">${project}</span></div>
+  const saved = archived.has(t.key);
+  const title = `<span class="ellipsis" title="${esc(t.name)}">${esc(t.name)}</span>`;
+  const name = saved
+    ? `<span class="open-name">${title}</span>`
+    : `<button class="open-name" data-action="details" aria-haspopup="dialog" data-key="${k}">${title}</button>`;
+  return `<div class="cols row${saved ? ' archived-row' : ''}" ${saved ? '' : `data-row="${k}"`}>
+ <div class="task">${name}<span class="meta ellipsis" title="${project}">${project}</span></div>
  ${taskPlatforms(t)}
  <div class="tag">${stateTag(type)}</div>
  <div class="prog ${type}"></div>
@@ -122,7 +129,7 @@ function replacePreserving(id, html) {
   }
 }
 function render() {
-  if (screen === 'overview') replacePreserving('projects', projectList());
+  if (screen === 'overview') renderProjects();
   liveHeader();
   if (screen === 'assets') {
     renderAssets();
@@ -143,8 +150,9 @@ function render() {
   $('warning').innerHTML = ic('info', 17) + '<div>' + esc(warning) + '</div>';
   const devices = new Set(systems.map((item) => item.device));
   if (deviceFilter && !devices.has(deviceFilter)) deviceFilter = '';
-  const list = visibleTasks(),
-    counts = { all: list.length };
+  const list = visibleTasks(tasksForScreen()),
+    saved = visibleTasks(items.filter((t) => archived.has(t.key))),
+    counts = { all: list.length, archived: saved.length };
   list.forEach((t) => {
     const name = stateOf(t);
     counts[name] = (counts[name] || 0) + 1;
@@ -158,6 +166,7 @@ function render() {
     ...['unknown', 'lost'].filter((k) => counts[k] || tab === k),
   ];
   if (counts.cancelled || tab === 'cancelled') keys.push('cancelled');
+  keys.push('archived');
   replacePreserving(
     'tabs',
     keys
@@ -171,7 +180,7 @@ function render() {
     button.hidden = !devices.has(button.dataset.device);
     button.setAttribute('aria-pressed', String(button.dataset.device === deviceFilter));
   }
-  const visible = sortedTasks(list),
+  const visible = sortedTasks(tab === 'archived' ? saved : list),
     filtered = deviceFilter || tab !== 'all' || $('q').value;
   replacePreserving(
     'rows',

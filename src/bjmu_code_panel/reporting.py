@@ -1,5 +1,6 @@
 """Explicit Worktop reports over real task IDs. No second scheduler or copied task state."""
 
+import contextlib
 import json
 import re
 import time
@@ -13,6 +14,7 @@ from .records import (
     clean,
     edit,
     key,
+    project_id,
     read,
     taskpath,
     writing,
@@ -25,13 +27,17 @@ def reports():
     return read(REPORTS, {})
 
 
+def task_project_id(task):
+    return task.get("project_id") or project_id(task.get("project") or "Unassigned")
+
+
 def visible_members(report, by_id, archived_projects):
     return [
         uid
         for uid in report["members"]
         if uid in by_id
         and not by_id[uid].get("archived")
-        and by_id[uid].get("project_id") not in archived_projects
+        and task_project_id(by_id[uid]) not in archived_projects
     ]
 
 
@@ -89,6 +95,28 @@ def change_report(uid, name=None, description=None, members=None):
         with LOGS["reports"].open("a", encoding="utf-8") as f:
             f.write(json.dumps(dict(event, at=time.time()), ensure_ascii=False) + "\n")
     return event
+
+
+@contextlib.contextmanager
+def removing_members(removed):
+    """Prune deleted IDs under the caller's write lock, retaining other report members."""
+    previous = reports()
+    changed = False
+    try:
+        for uid, report in previous.items():
+            keep = [mid for mid in report["members"] if mid not in removed]
+            if len(keep) == len(report["members"]):
+                continue
+            changed = True
+            if len(keep) < 2:
+                change_report(uid)
+            else:
+                change_report(uid, report["name"], report["description"], keep)
+        yield
+    except Exception:
+        if changed:
+            atomic(REPORTS, previous)
+        raise
 
 
 def short_model(model):

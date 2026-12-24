@@ -14,6 +14,9 @@ function showPane(title, content, drawer = false) {
 function getTask(k) {
   return items.find((t) => t.key === k) || reportTasks.find((t) => t.key === k);
 }
+function canViewTask(t) {
+  return !!t && !archived.has(t.key) && !archivedProjects.has(projectOf(t));
+}
 function pinLabel(key) {
   return pinned.has(key) ? 'Unpin task' : 'Pin task';
 }
@@ -22,7 +25,7 @@ function archiveLabel(t) {
 }
 function detail(key) {
   const t = getTask(key);
-  if (!t) return;
+  if (!canViewTask(t)) return;
   showPane('Task Details', '<section id="detail"></section>', true);
   dialogKey = key;
   updateDetail();
@@ -53,8 +56,8 @@ setInterval(() => {
 }, 1000);
 function updateDetail() {
   const t = getTask(dialogKey);
-  if (!t) {
-    $('detail').innerHTML = '<p class="notice">Task unavailable</p>';
+  if (!canViewTask(t)) {
+    $('pane').close();
     return;
   }
   const k = esc(t.key),
@@ -67,8 +70,8 @@ function updateDetail() {
  <section class="task-description"><h3>Description</h3><p>${esc(description)}</p></section>
  ${executionInfo(t)}
  <div class="metrics" id="taskTimes">
-  <span>Elapsed<b id="taskElapsed"></b></span>
   <span>ETD / ATD<b id="taskStart"></b><small id="taskStartDate"></small></span>
+  <span>Elapsed<b id="taskElapsed"></b></span>
   <span>ETA / ATA<b id="taskFinish"></b><small id="taskFinishDate"></small></span>
   <span>Remaining<b id="taskRemaining"></b></span>
  </div>

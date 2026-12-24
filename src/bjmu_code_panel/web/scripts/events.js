@@ -72,17 +72,31 @@ function handleClick(e) {
       break;
     case 'project':
       projectFilter = key || '';
-      tab = 'all';
+      if (tab !== 'archived') tab = 'all';
       break;
     case 'projectLog':
       projectLog(key);
       return;
     case 'archiveProject':
+    case 'restoreProject':
+    case 'deleteProject': {
+      const project = projects.find((x) => x.id === key);
+      const archive = action === 'archiveProject';
+      if (!project || !!project.archived === archive || e.detail > 1) return;
+      const remove = action === 'deleteProject';
+      if (remove) {
+        const message = `Move “${project.name}” and its tasks, logs, and documents to the Panel trash?`;
+        if (!window.confirm(message)) return;
+      }
+      const request = remove
+        ? { action, project: key, updated: project.updated }
+        : { action: 'archiveProject', project: key, value: archive };
       b.disabled = true;
-      mutate({ action: 'archiveProject', project: key, value: true }).finally(() => {
+      mutate(request).finally(() => {
         b.disabled = false;
       });
       return;
+    }
     case 'copyProject': {
       const project = projects.find((x) => x.id === key);
       if (project) copyText(projectRoot + '\\' + project.name);
@@ -100,9 +114,23 @@ function handleClick(e) {
     case 'close':
       $('pane').close();
       return;
+    case 'restoreTask':
+    case 'deleteTask': {
+      if (!t || !archived.has(key) || !finished(t) || e.detail > 1) return;
+      const target = { id: key, revision: t.raw.revision };
+      b.disabled = true;
+      const request =
+        action === 'deleteTask'
+          ? { action, ...target, created: t.raw.created }
+          : { action: 'archive', ...target, value: false };
+      mutate(request).finally(() => {
+        b.disabled = false;
+      });
+      return;
+    }
     case 'pin':
     case 'archive': {
-      if (!t || (action === 'archive' && !finished(t))) return;
+      if (!canViewTask(t) || (action === 'archive' && !finished(t))) return;
       const value = !(action === 'pin' ? pinned : archived).has(t.key);
       const target = t.members
         ? { report: t.id, members: t.members.map((item) => item.id) }

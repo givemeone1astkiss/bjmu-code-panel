@@ -86,9 +86,10 @@ function acceptSnapshot(doc) {
   projects = doc.projects || [];
   projectRoot = doc.project_root || '';
   archivedProjects = new Set(projects.filter((p) => p.archived).map((p) => p.id));
+  const available = doc.tasks.filter((t) => !archivedProjects.has(t.project_id));
   apiToken = doc.token;
   systems = resources.map((r) => systemFor(r.host));
-  for (const t of doc.tasks)
+  for (const t of available)
     if (!systems.some((s) => s.id === t.platform)) systems.push(systemFor(t.platform));
   summaries = systems.map((s, i) => ({
     ts: resources[i]?.sampled * 1000,
@@ -97,7 +98,7 @@ function acceptSnapshot(doc) {
   }));
   pinned = new Set();
   archived = new Set();
-  items = doc.tasks.map((t) => {
+  items = available.map((t) => {
     const p = systems.findIndex((s) => t.platform === s.id);
     const elapsed =
       (t.elapsed_s || 0) + (t.status === 'running' ? Math.max(0, doc.now - t.elapsed_at) : 0);
@@ -129,16 +130,21 @@ function acceptSnapshot(doc) {
   fault = '';
   assembleReports(doc.reports, doc.now);
 }
+// An older automatic refresh must not undo the state returned after a Worktop action.
+let snapshotRequest = 0;
 async function pollLive(manual = false) {
+  const request = ++snapshotRequest;
   try {
     const res = await fetch('/api/snapshot', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw Error();
     const doc = await res.json();
+    if (request !== snapshotRequest) return;
     if (doc.service !== 'Coding Panel') throw Error();
     acceptSnapshot(doc);
     if (screen === 'assets' && (manual || assetView.revision !== doc.asset_revision)) await loadAssets();
     if (screen === 'doc') await loadDocs(manual);
   } catch {
+    if (request !== snapshotRequest) return;
     fault = 'Monitoring service offline';
     for (const t of [...items, ...reportTasks]) if (!finished(t)) t.off = true;
     for (const r of resources) {
@@ -165,19 +171,19 @@ async function mutate(body) {
     const data = await r.json();
     if (!r.ok) throw Error(data.error || 'The service restarted. Refresh and try again.');
     if (body.action === 'openProject' || body.action === 'openConfig') return;
-    if (body.action === 'archiveProject') {
-      await pollLive();
-      render();
-      $('projects').querySelector('[data-action="project"][aria-pressed="true"]')?.focus({
-        preventScroll: true,
-      });
-      return;
-    }
     if (body.action !== 'pin' && $('pane').open) $('pane').close();
     await pollLive();
     render();
+    if (body.action === 'archiveProject' || body.action === 'deleteProject') {
+      $('projects').querySelector('[data-action="project"][aria-pressed="true"]')?.focus({
+        preventScroll: true,
+      });
+    }
     toast(
       {
+        archiveProject: body.value ? 'Project archived' : 'Project restored',
+        deleteProject: 'Project moved to trash',
+        deleteTask: 'Task deleted',
         pin: body.value ? 'Task pinned' : 'Task unpinned',
         archive: body.value ? 'Task archived' : 'Task restored',
       }[body.action],

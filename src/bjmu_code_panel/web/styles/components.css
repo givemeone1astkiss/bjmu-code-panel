@@ -285,10 +285,6 @@ dialog::backdrop {
 #overview {
   scroll-margin-top: 160px;
 }
-#tabs {
-  overflow-x: auto;
-  scrollbar-width: none;
-}
 .tab.on:after {
   bottom: 0;
 }

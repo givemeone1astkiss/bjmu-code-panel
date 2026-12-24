@@ -11,6 +11,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 from . import assets, documents
+from .archiving import delete_project, delete_task
 from .collect import interval, route_tag, same_laptop_source, start, targets
 from .configuration import CONFIG, CONFIG_DIR, FILES
 from .records import (
@@ -28,7 +29,7 @@ from .records import (
     read,
     taskpath,
 )
-from .reporting import prepare_reports, update_report_tasks
+from .reporting import prepare_reports, task_project_id, update_report_tasks
 
 PORT = int(CONFIG["port"])
 HOST = "127.0.0.1:" + str(PORT)
@@ -70,6 +71,8 @@ def snapshot():
     ts = time.time()
     rows = all_tasks()
     projects = all_projects()
+    for task in rows:
+        task["project_id"] = task_project_id(task)
     for doc in rows + projects:
         normalize_labels(doc)
         for event in doc.get("events", []):
@@ -172,6 +175,14 @@ def action(payload):
         if set(payload) != {"action", "project", "value"}:
             raise ValueError("Invalid project archive request")
         return archive_project(payload["project"], payload["value"])
+    if op == "deleteTask":
+        if set(payload) != {"action", "id", "created", "revision"}:
+            raise ValueError("Invalid task deletion request")
+        return delete_task(payload["id"], payload["created"], payload["revision"])
+    if op == "deleteProject":
+        if set(payload) != {"action", "project", "updated"}:
+            raise ValueError("Invalid project deletion request")
+        return delete_project(payload["project"], payload["updated"])
     # The web client can only change existing archives.
     if op in ("pin", "archive") and "report" in payload:
         if set(payload) != {"action", "report", "members", "value"}:

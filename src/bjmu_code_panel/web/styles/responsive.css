@@ -144,8 +144,6 @@
   #tabs {
     gap: 15px;
     min-height: 59px;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
   .tab {
     font-size: 13px;

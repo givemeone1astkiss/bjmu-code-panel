@@ -161,16 +161,27 @@
     gap: 8px;
   }
 }
-#projects {
+.project-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
   position: sticky;
   top: 24px;
-  padding: 24px 16px;
   max-height: calc(100vh - 48px);
+}
+.project-sidebar .sheet {
+  padding: 24px 16px;
+  margin: 0;
+  min-width: 0;
   overflow: auto;
 }
-#projects h2 {
+.project-sidebar h2 {
   margin: 0 12px 16px;
   font-size: 16px;
+}
+.archive-empty {
+  margin: 4px 12px;
+  font-size: 14px;
 }
 .project-rows {
   display: grid;
@@ -208,7 +219,8 @@
   overflow-wrap: anywhere;
 }
 .log-link,
-.project-archive {
+.project-archive,
+.project-line .archive-tool {
   width: 32px;
   height: 36px;
   flex: none;
@@ -216,15 +228,17 @@
   justify-content: center;
   border-radius: 12px;
 }
-.project-archive:hover {
+.project-archive:hover,
+.project-line .archive-tool:hover {
   color: var(--brand);
 }
-.project-archive:active {
+.project-archive:active,
+.project-line .archive-tool:active {
   color: var(--brand);
   box-shadow: var(--press);
 }
 .project-pick[aria-pressed='true'],
-.project-pick:active,
+button.project-pick:active,
 .log-link:active {
   box-shadow: var(--press);
   color: var(--brand);
@@ -232,7 +246,7 @@
 .dark .project-pick[aria-pressed='true'] {
   background: var(--hover);
 }
-.project-pick:hover,
+button.project-pick:hover,
 .log-link:hover {
   color: var(--brand);
 }
@@ -260,7 +274,8 @@
   justify-content: space-between;
   margin-top: 8px;
 }
-.journal-task button {
+.journal-task button,
+.journal-task > span:first-child {
   font-size: 14px;
   overflow-wrap: anywhere;
   text-align: left;
@@ -306,13 +321,18 @@
   .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
-  #projects {
+  .project-sidebar {
     position: static;
+    max-height: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 284px), 1fr));
+    align-items: start;
+  }
+  .project-sidebar .sheet {
     max-height: 300px;
     padding: 20px 24px;
-    margin: 0;
   }
-  #projects h2 {
+  .project-sidebar h2 {
     margin-bottom: 12px;
   }
   .project-pick {
@@ -329,7 +349,7 @@
   #projectLog {
     padding: 0 20px 24px;
   }
-  #projects {
+  .project-sidebar .sheet {
     padding: 20px;
   }
 }
@@ -421,18 +441,27 @@
   box-shadow: none;
   cursor: not-allowed;
 }
+.row.archived-row {
+  cursor: default;
+}
+.row.archived-row .open-name {
+  color: var(--ink);
+}
+.workspace button.archive-tool[data-action^='delete']:is(:enabled:hover, :focus-visible) {
+  color: var(--color-coral);
+}
 @media (min-width: 981px) and (max-width: 1060px) {
   #overview .workspace {
     grid-template-columns: 218px minmax(0, 1fr);
     gap: 24px;
   }
-  #projects {
+  .project-sidebar .sheet {
     padding-inline: 12px;
   }
-  #projects .project-pick {
+  .project-sidebar .project-pick {
     padding-inline: 8px;
   }
-  #projects .project-line {
+  .project-sidebar .project-line {
     gap: 2px;
   }
   #tasks .cols {
