@@ -1,6 +1,6 @@
 ---
 name: coding-panel
-description: 在 Coding Panel 中筛选、挂载和监视已确认的长周期计算与传输，维护 Task 运行日志和 Project 决策记录。查找并复用共享模型和数据集，用户确认后才持久化和登记。仅按用户明确要求在 Doc 撰写或修改文档。短期测试和简单任务不纳入监督。提交时主动查询 ETD，排队期间持续复核 ETD，首次发现正式运行时立即核实 ATD 并更新 ETA。接管、巡检或发现 Stale 时立即复核负责的任务并据实更新原记录。查询空闲 GPU、CPU 或选择计算设备时也使用。
+description: 在 Coding Panel 中筛选、挂载和监视已确认的长周期计算与传输，维护 Task 运行日志和 Project 决策记录。查找并复用共享模型和数据集，用户确认后才持久化和登记。仅按用户明确要求在 Doc 撰写或修改文档。短期测试和简单任务不纳入监督。提交时主动查询 ETD，排队期间持续复核 ETD，首次发现正式运行时立即核实 ATD 并更新 ETA。接管、巡检或发现 Stale 时立即复核负责的任务并据实更新原记录。按项目查询任务状态、查询空闲 GPU 或 CPU、选择计算设备时也使用。
 ---
 
 # Coding Panel Skill
@@ -22,17 +22,18 @@ description: 在 Coding Panel 中筛选、挂载和监视已确认的长周期�
 ### 怎么挂载
 
 1. 在 Windows PowerShell 将 `$panelRoot` 设为含 `panel.py` 的仓库根目录。随附版从 `agent-skill/coding-panel/` 向上两级即可定位。首次使用按 [README](../../README.md) 完成初始化。保留任务工作目录，用绝对路径调用 CLI。
-2. 查项目和任务。按项目、设备、作业号或进程身份查重。已有记录用 `show TASK_ID` 核对，同一次运行沿用原 ID。独立重跑另建记录，保留历史和归档状态。
+2. 默认只查负责的项目。项目名不确定时用 `python -B $panel agent projects --names-only` 核对原名。按设备、作业号或进程身份查重，沿用同一次运行的 ID。独立重跑另建记录。
 3. 确认实际作业号或主进程后立即登记。首次挂载会创建项目和任务目录。保存返回的 `id`、`archive`、`log` 和 `progress`，后续更新使用同一 ID。
 4. Agent 必须根据任务实际运行环境自主查询并更新原记录。提交时主动查询 ETD，排队期间持续复核 ETD，首次发现正式运行时立即核实 ATD 并更新 ETA。直接启动或接管正在运行的任务，立即执行开工核验。按下方「开始与完成时间」逐项执行。
 
 ```powershell
 $panel = Join-Path $panelRoot 'panel.py'
-python -B $panel agent projects
-python -B $panel agent list
+python -B $panel agent list --project "Study"
 # 需要在线监控且服务未启动时执行
 python -B $panel start
 ```
+
+将 `Study` 换成实际项目名。`list` 和 `show` 都带 `--project`。查重时保留归档记录，日常查看可加 `--active`。空列表或查不到任务时先核对项目名和 ID，不自动改查全局。仅在用户要求跨项目汇总时省略项目筛选。更新前先核对归属，`update --project` 会移动任务，常规更新只传原任务 ID 和待更新内容。
 
 | 登记项 | 填写要求 |
 | --- | --- |
@@ -71,9 +72,9 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 
 ### 发现 Stale 时优先处理
 
-接管或巡检已获授权的长程任务时，先运行 `python -B $panel agent list --stale`。对当前负责的项目和任务逐项核实。工作中发现 `Stale` 也立即复核，在本轮写回原任务，无需等用户提醒或下一次例行巡检。合并汇报按真实任务 ID 分别处理。
+接管或巡检已获授权的长程任务时，先运行 `python -B $panel agent list --project "Study" --stale`。对当前负责的项目和任务逐项核实。工作中发现 `Stale` 也立即复核，在本轮写回原任务，无需等用户提醒或下一次例行巡检。合并汇报按真实任务 ID 分别处理。
 
-1. 用 `python -B $panel agent show TASK_ID` 查看 `status`、`updated`、`heartbeat_s` 和 `heartbeat_stale`。心跳过期只代表缺少近期上报，不能据此判断进程已退出。主机 `Offline` 和估时 `Expired` 分别检查连接与时间依据。
+1. 用 `python -B $panel agent show TASK_ID --project "Study"` 查看 `status`、`updated`、`heartbeat_s` 和 `heartbeat_stale`。心跳过期只代表缺少近期上报，不能据此判断进程已退出。主机 `Offline` 和估时 `Expired` 分别检查连接与时间依据。
 2. 在实际执行设备核对作业号或进程身份、最近日志和产物。确认排队就复核 ETD，确认运行就核实 ATD 并更新 ETA，已结束就按下文验收。用 `python -B $panel agent update TASK_ID` 携带核实结果、时间参数及 `--note`，写清证据和下次检查安排。随后用 `show` 回读。持续监视期间，在当前心跳到期前安排下一次实查。
 3. 暂时无法核实时，保留最后可信记录，说明阻塞原因、最后证据和下次复查时机。禁止用空心跳、仅写备注或延长超时来消除提示，不擅自重启、重提或重复登记。Skill 在 Agent 工作时生效，不能自行唤醒离线的 Agent。
 
@@ -108,7 +109,7 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 - **SSH 服务器、WSL、本机**　排队时查对应的队列、任务管理器、前置任务及资源释放计划。运行时核对目标机器上的实际计算进程、工作目录、启动记录和程序日志。SSH 客户端连接时间、常驻服务或等待脚本的启动时间不能代表计算开工。
 - **HPC**　按实际作业号或数组元素查队列、依赖、预约、作业记录、提交脚本的执行日志或计算程序的启动日志。集群使用 Slurm 时可查 `squeue`、`scontrol` 或 `sacct`。若资源分配早于计算启动，核实实际任务的时间边界并记录依据。
 
-先对齐时区和运行身份。信息冲突时查第二项证据，按实际任务核定。无法核实 ATD 时写明待核实原因、换用其他来源并及时复查，不编造时间。每次用 `--note` 记录关键依据、结果和下一次检查时机，随后用 `show TASK_ID` 回读状态及 `etd_at`、`started`、`eta_at`。若期间状态变化，按最新状态续记，禁止重复建档。
+先对齐时区和运行身份。信息冲突时查第二项证据，按实际任务核定。无法核实 ATD 时写明待核实原因、换用其他来源并及时复查，不编造时间。每次用 `--note` 记录关键依据、结果和下一次检查时机，随后用 `show TASK_ID --project "Study"` 回读状态及 `etd_at`、`started`、`eta_at`。若期间状态变化，按最新状态续记，禁止重复建档。
 
 下列命令演示同一任务从排队到开工。按实际状态选择，替换任务 ID 和时间占位符。所有时间都用带时区的 ISO 8601 格式。
 
@@ -116,7 +117,7 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 python -B $panel agent update TASK_ID --etd ETD_ISO --note "Queue estimate verified. Recheck when the dependency finishes."
 python -B $panel agent update TASK_ID --etd unknown --note "Reservation withdrawn. Recheck at the next queue poll."
 python -B $panel agent update TASK_ID --status running --started ATD_ISO --eta ETA_ISO --note "Start verified in the worker log. Recheck ETA after the first batch."
-python -B $panel agent show TASK_ID
+python -B $panel agent show TASK_ID --project "Study"
 ```
 
 只有可计量时才填 `--current`、`--total`、`--unit` 和 `--rate-per-s`。Worktop 和 Details 共用时间进度条，按实际开始时间、当前时间和预计完成时间计算。完成后显示 100%。工作量和速率用于日志与估时。不要用阶段数、GPU 利用率或作业时限代替进度。程序可原子更新返回的本机 `progress` 文件。远端无法写入时，由 Agent 核对远端日志后在本机更新。
@@ -125,7 +126,7 @@ python -B $panel agent show TASK_ID
 python -B $panel agent update TASK_ID --stage "Validating" --current 120 --total 500 --unit samples --remaining-s 190 --note "120 predictions verified."
 python -B $panel agent heartbeat TASK_ID --remaining-s 110
 python -B $panel agent update TASK_ID --note "Input speed is unstable." --eta unknown
-python -B $panel agent show TASK_ID
+python -B $panel agent show TASK_ID --project "Study"
 ```
 
 ### 结束与验收

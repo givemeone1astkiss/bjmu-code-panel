@@ -113,6 +113,69 @@ collect.reconcile_jobs({'100':sample,'200':sample},rows)
         self.assertEqual(self.agent(*job)["status"], "running")
         self.assertEqual(len(self.agent("list")), 1)
         self.assertEqual(self.agent("show", t["id"])["gpu_count"], 1)
+        job[2] = "Elsewhere"
+        self.assertIn("another project", self.cli("agent", *job, success=False).stderr)
+        self.assertEqual(self.agent("show", t["id"])["project"], "Test")
+
+    def test_project_scoped_queries_are_literal_and_read_only(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+from bjmu_code_panel import records
+for uid, name in [('first', '研究 [1]'), ('other', '研究 1'), ('saved', '研究 [1]')]:
+    records.edit(uid, dict(project=name, name='Same title', description='Verify scope',
+        status='done'), create=True)
+records.edit('saved', dict(archived=True))
+""",
+        )
+        scope = ("--project", "研究 [1]")
+        self.assertEqual(self.agent("projects", "--names-only"), ["研究 1", "研究 [1]"])
+        rows = self.agent("list", *scope)
+        self.assertEqual({t["id"]: t["archived"] for t in rows}, {"first": False, "saved": True})
+        self.assertEqual([t["id"] for t in self.agent("list", *scope, "--active")], ["first"])
+        self.assertEqual(self.agent("show", "first", *scope)["project"], "研究 [1]")
+        self.assertEqual(len(self.agent("list")), 3)
+        for row in rows:
+            folder = self.home / "projects/研究 [1]/tasks" / row["id"]
+            self.assertEqual(Path(row["archive"]), folder)
+            self.assertEqual(Path(row["log"]), folder / "events.jsonl")
+            self.assertEqual(Path(row["progress"]), folder / "progress.json")
+        denied = self.cli("agent", "show", "other", *scope, success=False)
+        self.assertEqual(denied.stdout, "")
+        self.assertIn("Record not found", denied.stderr)
+        self.assertEqual(self.agent("list", "--project", "Missing"), [])
+        self.assertFalse((self.home / "projects/Missing").exists())
+        for bad in ("", "../研究 1", "*"):
+            self.assertEqual(self.cli("agent", "list", "--project", bad, success=False).stdout, "")
+        # A misplaced record must not leak through a scoped query.
+        file = self.home / "projects/研究 [1]/tasks/first/task.json"
+        record = json.loads(file.read_text(encoding="utf-8"))
+        record["project"] = "研究 1"
+        file.write_text(json.dumps(record), encoding="utf-8")
+        self.assertEqual(self.agent("list", *scope, "--active"), [])
+        self.cli("agent", "show", "first", *scope, success=False)
+
+    def test_scoped_reads_do_not_scan_siblings(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+import sys
+from pathlib import Path
+from bjmu_code_panel import agent, records
+for project in ('Study', 'Other'):
+    records.edit(project, dict(project=project, name='Same', description='Check scope'), create=True)
+def check(event, args):
+    if event in ('os.scandir', 'open') and isinstance(args[0], str):
+        path = Path(args[0])
+        if path == records.PROJECTS or path.is_relative_to(records.PROJECTS / 'Other'):
+            raise AssertionError(f'Unexpected {event}: {path}')
+sys.addaudithook(check)
+for command in (['list'], ['list', '--active'], ['list', '--stale'], ['show','Study']):
+    assert agent.main(command + ['--project','Study']) == 0
+""",
+        )
 
     def test_report_actions_validate_the_whole_visible_group(self):
         self.cli("init")
@@ -410,6 +473,10 @@ records.archive_project('hidden', True)
         original = record.read_bytes()
         stale = self.agent("list", "--stale")
         self.assertEqual([t["id"] for t in stale], ["waiting", "manual"])
+        self.assertEqual(self.agent("list", "--project", "Study", "--stale"), stale)
+        self.assertEqual(self.agent("list", "--project", "Hidden", "--stale"), [])
+        self.assertEqual(self.agent("list", "--project", "Hidden", "--active"), [])
+        self.assertEqual([t["id"] for t in self.agent("list", "--project", "Hidden")], ["hidden"])
         self.assertTrue(all(t["heartbeat_stale"] for t in stale))
         self.assertEqual(stale[1]["status"], "running")
         self.assertEqual(stale[1]["heartbeat_s"], 180)

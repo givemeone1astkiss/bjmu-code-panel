@@ -89,12 +89,16 @@ python panel.py open
 在仓库中使用时，可以直接告诉 Agent “请按 `agent-skill/coding-panel/SKILL.md` 跟踪这次长程任务”。跨项目调用时，向 Agent 指明本仓库的绝对路径，确保它使用同一份面板和档案。以下命令在仓库根目录运行，可用于核对项目和任务。
 
 ```powershell
-python panel.py agent projects
-python panel.py agent list
-python panel.py agent list --stale
+python panel.py agent projects --names-only
+python panel.py agent list --project "Study"
+python panel.py agent list --project "Study" --active
+python panel.py agent list --project "Study" --stale
+python panel.py agent show TASK_ID --project "Study"
 ```
 
-`--stale` 按最后更新时间列出活跃项目中心跳过期的任务。Agent 应尽快核实真实运行状态后更新原任务。查询不会刷新心跳。
+用实际项目名替换 `Study`。项目名不确定时，`projects --names-only` 只列名称。`list` 和 `show` 指定 `--project` 后只读取该项目目录，项目名按原名精确匹配。项目不存在时 `list` 返回 `[]`，任务不属于该项目时 `show` 报错。省略 `--project` 时保留全局查询。
+
+`list` 默认包含归档任务，方便查重。`--active` 和 Worktop 的 Active 一致，排除归档项目和归档任务，保留未归档的已完成任务。`--stale` 只列活跃项目中心跳过期的未完成任务，最早需要复核的排在前面。查询不会刷新心跳。更新前核实运行身份，`update --project` 会变更任务归属。
 
 ### 查询候选资源
 

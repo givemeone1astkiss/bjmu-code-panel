@@ -149,16 +149,38 @@ def writing():
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def all_tasks():
+def read_task(path, project=None):
+    """Check the task ID and, for scoped reads, the declared project too."""
+    uid = path.parent.name
+    if path.is_symlink() or path.parent != task_files(path.parents[2].name, uid):
+        return None
+    t = read(path)
+    if (
+        isinstance(t, dict)
+        and t.get("id") == uid
+        and (project is None or (t.get("project") or "Unassigned") == project)
+        and t.get("status") in STATES
+        and t.get("platform")
+    ):
+        return t
+    return None
+
+
+def all_tasks(project=None):
+    if project is None:
+        paths = PROJECTS.glob("*/tasks/*/task.json")
+    else:
+        # Keep the project name literal, including square brackets, and never
+        # enumerate sibling archives for a scoped query.
+        folder = project_folder(project) / "tasks"
+        if folder.resolve() != PROJECTS.resolve() / project / "tasks":
+            raise ValueError("Invalid task folder")
+        paths = folder.glob("*/task.json")
     data = []
-    for path in PROJECTS.glob("*/tasks/*/task.json"):
+    for path in paths:
         try:
-            if path.is_symlink() or path.parent != task_files(
-                path.parents[2].name, path.parent.name
-            ):
-                continue
-            r = read(path)
-            if r and r["id"] == path.parent.name and r["status"] in STATES and r.get("platform"):
+            r = read_task(path, project)
+            if r:
                 data.append(r)
         except (OSError, KeyError, TypeError, ValueError):
             continue
@@ -269,12 +291,26 @@ def project_note(project, note):
         )
 
 
-def all_projects():
-    result = []
-    for path in PROJECTS.glob("*/project.json"):
+def project_paths(project=None):
+    paths = (
+        PROJECTS.glob("*/project.json")
+        if project is None
+        else [project_folder(project) / "project.json"]
+    )
+    for path in paths:
         try:
             if path.is_symlink() or path.parent != project_folder(path.parent.name):
                 continue
+            if path.is_file():
+                yield path
+        except (ValueError, OSError):
+            continue
+
+
+def all_projects(project=None):
+    result = []
+    for path in project_paths(project):
+        try:
             p = read(path)
             if p and p.get("id") == project_id(path.parent.name) and p["name"] == path.parent.name:
                 p["events"] = [e for e in p.get("events", []) if milestone(e)]

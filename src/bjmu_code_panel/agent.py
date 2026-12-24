@@ -21,10 +21,13 @@ from .records import (
     key,
     progress_path,
     project_note,
+    project_paths,
     read,
     read_progress,
+    read_task,
     record_path,
     slug,
+    task_files,
     taskpath,
 )
 from .reporting import change_report, reports, task_project_id
@@ -50,6 +53,7 @@ def heartbeat_stale(t, now):
 
 
 def brief(t, now=None):
+    project = t.get("project") or "Unassigned"
     return {
         **{
             k: t.get(k)
@@ -60,6 +64,7 @@ def brief(t, now=None):
                 "ref",
                 "name",
                 "status",
+                "archived",
                 "updated",
                 "heartbeat_s",
                 "current",
@@ -82,9 +87,9 @@ def brief(t, now=None):
             )
         },
         "heartbeat_stale": heartbeat_stale(t, time.time() if now is None else now),
-        "archive": str(taskpath(t["id"]).parent),
-        "log": str(record_path(LOGS["tasks"], t.get("project") or "Unassigned", t["id"])),
-        "progress": str(progress_path(t["id"])),
+        "archive": str(task_files(project, t["id"])),
+        "log": str(record_path(LOGS["tasks"], project, t["id"])),
+        "progress": str(progress_path(t["id"], project)),
     }
 
 
@@ -149,13 +154,20 @@ def main(argv=None):
     sp = parser.add_subparsers(dest="action", required=True)
     asset_commands = assets.arguments(sp)
     capacity.arguments(sp)
-    listing = sp.add_parser("list")
+    scope = argparse.ArgumentParser(add_help=False)
+    scope.add_argument("--project", metavar="NAME", help="Read only this exact project name")
+    listing = sp.add_parser("list", parents=[scope], help="List tasks, including archived records")
+    listing.add_argument(
+        "--active", action="store_true", help="Exclude archived projects and tasks"
+    )
     listing.add_argument(
         "--stale",
         action="store_true",
         help="Only active projects' unfinished tasks with an expired heartbeat, oldest first",
     )
-    sp.add_parser("projects")
+    sp.add_parser("projects").add_argument(
+        "--names-only", action="store_true", help="List project names without tasks or logs"
+    )
     sp.add_parser("docs", help="List published documents in non-archived projects")
     doc = sp.add_parser(
         "doc-init",
@@ -175,9 +187,10 @@ def main(argv=None):
     log = sp.add_parser("log")
     log.add_argument("--project", required=True)
     log.add_argument("--note", required=True)
-    for sub in ["show", "register", "update", "heartbeat", "run", "_worker"]:
+    sp.add_parser("show", parents=[scope], help="Read one task by ID").add_argument("uid")
+    for sub in ["register", "update", "heartbeat", "run", "_worker"]:
         q = sp.add_parser(sub)
-        if sub in ["show", "update", "heartbeat", "_worker"]:
+        if sub in ["update", "heartbeat", "_worker"]:
             q.add_argument("uid")
         if sub in ["register", "run"]:
             q.add_argument("--id", dest="uid", default=None)
@@ -240,22 +253,22 @@ def main(argv=None):
         write(asset_commands[action](**args))
         return 0
     if action == "list":
-        tasks = all_tasks()
+        project = args["project"]
+        tasks = all_tasks(project)
         now = time.time()
+        if args["active"] or args["stale"]:
+            hidden = {p["id"] for p in all_projects(project) if p.get("archived")}
+            tasks = [t for t in tasks if not t.get("archived") and task_project_id(t) not in hidden]
         if args["stale"]:
-            hidden = {p["id"] for p in all_projects() if p.get("archived")}
-            tasks = [
-                t
-                for t in tasks
-                if not t.get("archived")
-                and task_project_id(t) not in hidden
-                and heartbeat_stale(t, now)
-            ]
+            tasks = [t for t in tasks if heartbeat_stale(t, now)]
             tasks.sort(key=lambda t: t["updated"])
         write([brief(t, now) for t in tasks])
         return 0
     if action == "projects":
-        write(all_projects())
+        if args["names_only"]:
+            write(sorted((p.parent.name for p in project_paths()), key=str.casefold))
+        else:
+            write(all_projects())
         return 0
     if action in ("docs", "doc-init"):
         from . import documents
@@ -298,7 +311,9 @@ def main(argv=None):
         args["project"] = default_project() or None
     uid = key(args.pop("uid", None) or slug())
     if action == "show":
-        t = read(taskpath(uid))
+        project = args["project"]
+        path = taskpath(uid) if project is None else task_files(project, uid) / "task.json"
+        t = read_task(path, project)
         if not t:
             raise ValueError("Record not found")
         write(dict(t, heartbeat_stale=heartbeat_stale(t, time.time())))
@@ -339,6 +354,13 @@ def main(argv=None):
             uid = key("slurm-" + patch["ref"])
             existing = read(taskpath(uid))
             if existing:
+                if (
+                    "project" in patch
+                    and (existing.get("project") or "Unassigned") != patch["project"]
+                ):
+                    raise ValueError(
+                        "This job is registered in another project. Verify its identity before updating."
+                    )
                 # Re-attaching an existing job must not reset scheduler state.
                 info = {
                     k: patch[k]
