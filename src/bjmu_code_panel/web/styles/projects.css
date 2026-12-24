@@ -406,12 +406,6 @@ button.project-pick:hover,
   font-size: 11px;
   color: var(--muted);
 }
-.review-eta {
-  color: var(--brand);
-  display: inline-block;
-  vertical-align: -2px;
-  margin-left: 4px;
-}
 .finish .estimate-expired,
 #taskTimes .estimate-expired {
   color: var(--brand);

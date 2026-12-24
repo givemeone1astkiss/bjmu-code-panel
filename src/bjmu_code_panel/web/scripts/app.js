@@ -63,9 +63,8 @@ function finishCell(t, finish, estimate) {
   const day = calendarDate(d);
   const label = finished(t) ? 'Actual finish' : 'Estimated finish';
   const title = day + ' ' + clock + (estimate ? ' · ' + estimate.title : '');
-  const indicator = estimate?.review ? ic('timer', 13, 'review-eta') : '';
   return `<time datetime="${d.toISOString()}" aria-label="${label} ${esc(title)}" title="${esc(title)}">
-  <span>${clock}${indicator}</span><small>${day}</small></time>`;
+  <span>${clock}</span><small>${day}</small></time>`;
 }
 // Tick active rows in place so keyboard focus and action buttons remain stable.
 let runningRows = [];

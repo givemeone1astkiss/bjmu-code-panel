@@ -38,7 +38,6 @@ function setTaskTime(id, value, estimate = null) {
   el.textContent = value ? time(value) : estimate?.expired ? 'Expired' : '—';
   el.classList.toggle('estimate-expired', !!estimate?.expired);
   el.title = estimate?.title || '';
-  if (value && estimate?.review) el.insertAdjacentHTML('beforeend', ic('timer', 13, 'review-eta'));
   $(id + 'Date').textContent = value ? calendarDate(new Date(value)) : '';
 }
 function updateTaskClock() {
