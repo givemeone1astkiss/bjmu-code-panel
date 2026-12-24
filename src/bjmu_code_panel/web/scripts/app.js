@@ -16,16 +16,31 @@ function saveTheme(dark) {
     localStorage.setItem('coding-panel-color', dark ? 'dark' : 'light');
   } catch {}
 }
-function stateTag(key, issue = null) {
-  if (issue) {
-    const hint = esc(issue.title);
-    return `<span class="status lost" title="${hint}" aria-label="${hint}">${ic(issue.icon, 14)}${issue.label}</span>`;
-  }
+function stateTag(key, issue = null, context = '') {
+  const label = issue?.label || labels[key];
+  const hint = esc([issue?.title || statusHelp[key], context].filter(Boolean).join('\n'));
   const glyph =
     key === 'running'
       ? '<i class="dot"></i>'
-      : ic({ done: 'check', failed: 'alert', queued: 'timer', lost: 'off', unknown: 'info' }[key], 14);
-  return `<span class="status ${key}">${glyph}${labels[key]}</span>`;
+      : ic(issue?.icon || { done: 'check', failed: 'alert', queued: 'timer', lost: 'off' }[key], 14);
+  return `<span class="status ${key}" role="img" title="${hint}" aria-label="${label} · ${hint}">${glyph}${label}</span>`;
+}
+function taskStateTag(t, issue = statusIssue(t)) {
+  const key = stateOf(t);
+  if (!t.members) return stateTag(key, issue, t.raw.reason);
+  const counts = new Map();
+  for (const m of t.members) {
+    const label = statusIssue(m)?.label || labels[m.status];
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  const summary = [...counts].map(([label, n]) => label + ' ' + n).join(' · ');
+  return stateTag(key, issue, 'Combined report · ' + summary);
+}
+function statusTab(key, count) {
+  const active = key === tab;
+  const problem = key === 'failed' && count > 0;
+  const hint = esc(statusHelp[key]);
+  return `<button data-action="status" data-tab="${key}" aria-pressed="${active}" title="${hint}" aria-description="${hint}" class="tab ${active ? 'on' : ''} ${problem ? 'problem' : ''}">${labels[key]} <span class="num" title="${hint}">${count}</span></button>`;
 }
 function taskPlatforms(t) {
   const hosts = [...new Set(sourcesOf(t).map((m) => systems[m.p]))];
@@ -110,7 +125,7 @@ function row(t) {
   return `<div class="cols row${saved ? ' archived-row' : ''}" ${saved ? '' : `data-row="${k}"`}>
  <div class="task">${name}<span class="meta ellipsis" title="${project}">${project}</span></div>
  ${taskPlatforms(t)}
- <div class="tag">${stateTag(type, statusIssue(t))}</div>
+ <div class="tag">${taskStateTag(t)}</div>
  <div class="prog ${type}"></div>
  <div class="duration"><span class="mob">Elapsed </span><span class="elapsed-value"></span></div>
  <div class="finish"></div>
@@ -177,15 +192,7 @@ function render() {
   ];
   if (counts.cancelled || tab === 'cancelled') keys.push('cancelled');
   keys.push('archived');
-  replacePreserving(
-    'tabs',
-    keys
-      .map(
-        (k) =>
-          `<button data-action="status" data-tab="${k}" aria-pressed="${tab === k}" class="tab ${k === tab ? 'on' : ''} ${k === 'failed' && counts[k] ? 'problem' : ''}">${labels[k]} <span class="num">${counts[k] || 0}</span></button>`,
-      )
-      .join(''),
-  );
+  replacePreserving('tabs', keys.map((k) => statusTab(k, counts[k] || 0)).join(''));
   for (const button of $('deviceFilters').children) {
     button.hidden = !devices.has(button.dataset.device);
     button.setAttribute('aria-pressed', String(button.dataset.device === deviceFilter));

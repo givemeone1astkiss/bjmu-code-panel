@@ -34,6 +34,12 @@ function cardBars(gpus, gpuNodes, fresh) {
     : gpus.map((g) => bar(g)).join('');
   return `<span class="bars${gpuNodes ? ' grouped' : gpus.length > 8 ? ' many' : ''}" aria-hidden="true">${chart}</span><span class="gpu-mean">${pct(mean)}</span>`;
 }
+const resourceHelp = {
+  Online: 'The latest resource sample is current.',
+  Loading: 'Waiting for the first resource sample.',
+  Stale: 'The latest readings could not be refreshed. Displayed values may be outdated.',
+  Unavailable: 'The scheduler reports this node as unavailable for new jobs.',
+};
 function sshRow(r) {
   const gpu = r.gpu || [];
   return {
@@ -78,7 +84,7 @@ function compactStats(rows, cluster = false) {
     ${cluster ? `<span class="owner-short"><i class="small-only">Users </i>${users}</span>` : ''}
     <span class="g-read"><i class="small-only">${labels[cluster ? 3 : 1]} </i>${cardBars(gpu, gpuNodes, online)}</span>
     ${cluster ? metric(4, gpuAllocation, 'gpu-alloc') : values.map((v, i) => tableMeter('summary-meter', labels[i + 2], pct(v), v)).join('')}
-    <span class="stamp-right">${esc(stamp)}</span>
+    <span class="stamp-right" title="${esc(resourceHelp[stamp] || (cluster ? 'Oldest node sample in this partition.' : 'Time of the latest server sample.'))}">${esc(stamp)}</span>
     ${ic('right', 16)}
    </button>`,
    )

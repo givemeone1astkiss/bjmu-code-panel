@@ -1,6 +1,6 @@
 ---
 name: coding-panel
-description: 在 Coding Panel 中筛选、挂载和监视已确认的长周期计算与传输，维护 Task 运行日志和 Project 决策记录。查找并复用共享模型和数据集，用户确认后才持久化和登记。仅按用户明确要求在 Doc 撰写或修改文档。短期测试和简单任务不纳入监督。提交时主动查询 ETD，排队期间持续复核 ETD，首次发现正式运行时立即核实 ATD 并更新 ETA。
+description: 在 Coding Panel 中筛选、挂载和监视已确认的长周期计算与传输，维护 Task 运行日志和 Project 决策记录。查找并复用共享模型和数据集，用户确认后才持久化和登记。仅按用户明确要求在 Doc 撰写或修改文档。短期测试和简单任务不纳入监督。提交时主动查询 ETD，排队期间持续复核 ETD，首次发现正式运行时立即核实 ATD 并更新 ETA。接管、巡检或发现 Stale 时立即复核负责的任务并据实更新原记录。查询空闲 GPU、CPU 或选择计算设备时也使用。
 ---
 
 # Coding Panel Skill
@@ -57,9 +57,25 @@ python -B $panel agent reports
 python -B $panel agent report --id batch-check --name "Batch validation" --description "Validate both batches." --members TASK_A TASK_B
 ```
 
+### 查询候选资源
+
+用户询问空闲资源或需为已获授权的计算选择设备时，先用 `python -B $panel agent resources` 读取本地 Panel 最近一次采样。单纯查询不挂载任务。若服务未启动，先执行 `python -B $panel start` 并等首轮采样。命令不会另开 SSH 或提交作业。
+
+- GPU 用 `python -B $panel agent resources --type GPU`。可加 `--platform bjmu`、`--platform ssh`、`--platform local` 或具体 SSH 主机键。例子 `python -B $panel agent resources --platform ssh --model A100 --min-gpus 2` 筛选单机至少两张相同型号的候选卡。
+- CPU 用 `python -B $panel agent resources --type CPU`。集群可加 `--partition 分区名`，用 `--all` 查看逐节点或逐卡详情，含已占用设备。
+- 报告设备、分区、型号、候选数量和样本年龄。仅将新鲜读数作为选机依据。`idle_indices` 是观测值，Slurm 卡号由调度器分配。实际开工前复核最新占用、账号权限、配额和排队约束。资源查询不授权抢占、提交或终止任务。
+
 ## 任务监视
 
 **Task 记录运行到哪一步，Project 记录结果会怎样影响下次决策。** 两级日志都要能追溯到实际任务。它们不触发 Doc 写作。
+
+### 发现 Stale 时优先处理
+
+接管或巡检已获授权的长程任务时，先运行 `python -B $panel agent list --stale`。对当前负责的项目和任务逐项核实。工作中发现 `Stale` 也立即复核，在本轮写回原任务，无需等用户提醒或下一次例行巡检。合并汇报按真实任务 ID 分别处理。
+
+1. 用 `python -B $panel agent show TASK_ID` 查看 `status`、`updated`、`heartbeat_s` 和 `heartbeat_stale`。心跳过期只代表缺少近期上报，不能据此判断进程已退出。主机 `Offline` 和估时 `Expired` 分别检查连接与时间依据。
+2. 在实际执行设备核对作业号或进程身份、最近日志和产物。确认排队就复核 ETD，确认运行就核实 ATD 并更新 ETA，已结束就按下文验收。用 `python -B $panel agent update TASK_ID` 携带核实结果、时间参数及 `--note`，写清证据和下次检查安排。随后用 `show` 回读。持续监视期间，在当前心跳到期前安排下一次实查。
+3. 暂时无法核实时，保留最后可信记录，说明阻塞原因、最后证据和下次复查时机。禁止用空心跳、仅写备注或延长超时来消除提示，不擅自重启、重提或重复登记。Skill 在 Agent 工作时生效，不能自行唤醒离线的 Agent。
 
 ### 每次检查
 

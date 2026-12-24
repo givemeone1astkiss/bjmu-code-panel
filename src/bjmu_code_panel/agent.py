@@ -27,7 +27,7 @@ from .records import (
     slug,
     taskpath,
 )
-from .reporting import change_report, reports
+from .reporting import change_report, reports, task_project_id
 from .runtime import child_command, child_environment
 
 if sys.stdout:
@@ -39,7 +39,17 @@ def write(v):
         print(json.dumps(v, ensure_ascii=False, indent=2), flush=True)
 
 
-def brief(t):
+def heartbeat_stale(t, now):
+    """Match Worktop's heartbeat test, independent of host and ETA freshness."""
+    return (
+        t["status"] not in FINAL
+        and not t.get("slurm")
+        and not t.get("watch_pid")
+        and now - t["updated"] > (t.get("heartbeat_s") or 300)
+    )
+
+
+def brief(t, now=None):
     return {
         **{
             k: t.get(k)
@@ -50,6 +60,8 @@ def brief(t):
                 "ref",
                 "name",
                 "status",
+                "updated",
+                "heartbeat_s",
                 "current",
                 "total",
                 "unit",
@@ -69,6 +81,7 @@ def brief(t):
                 "eta_checked_at",
             )
         },
+        "heartbeat_stale": heartbeat_stale(t, time.time() if now is None else now),
         "archive": str(taskpath(t["id"]).parent),
         "log": str(record_path(LOGS["tasks"], t.get("project") or "Unassigned", t["id"])),
         "progress": str(progress_path(t["id"])),
@@ -128,14 +141,20 @@ def run(uid, cmd):
 
 
 def main(argv=None):
-    from . import assets
+    from . import assets, capacity
 
     parser = argparse.ArgumentParser(
         prog="bjmu-code-panel agent", description="Coding Panel local task records"
     )
     sp = parser.add_subparsers(dest="action", required=True)
     asset_commands = assets.arguments(sp)
-    sp.add_parser("list")
+    capacity.arguments(sp)
+    listing = sp.add_parser("list")
+    listing.add_argument(
+        "--stale",
+        action="store_true",
+        help="Only active projects' unfinished tasks with an expired heartbeat, oldest first",
+    )
     sp.add_parser("projects")
     sp.add_parser("docs", help="List published documents in non-archived projects")
     doc = sp.add_parser(
@@ -214,11 +233,26 @@ def main(argv=None):
             q.add_argument("cmd", nargs=argparse.REMAINDER)
     args = vars(parser.parse_args(argv))
     action = args.pop("action")
+    if action == "resources":
+        write(capacity.query(**args))
+        return 0
     if action in asset_commands:
         write(asset_commands[action](**args))
         return 0
     if action == "list":
-        write([brief(t) for t in all_tasks()])
+        tasks = all_tasks()
+        now = time.time()
+        if args["stale"]:
+            hidden = {p["id"] for p in all_projects() if p.get("archived")}
+            tasks = [
+                t
+                for t in tasks
+                if not t.get("archived")
+                and task_project_id(t) not in hidden
+                and heartbeat_stale(t, now)
+            ]
+            tasks.sort(key=lambda t: t["updated"])
+        write([brief(t, now) for t in tasks])
         return 0
     if action == "projects":
         write(all_projects())
@@ -267,7 +301,7 @@ def main(argv=None):
         t = read(taskpath(uid))
         if not t:
             raise ValueError("Record not found")
-        write(t)
+        write(dict(t, heartbeat_stale=heartbeat_stale(t, time.time())))
         return 0
     if action in ("run", "_worker"):
         command = args.pop("cmd")

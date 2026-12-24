@@ -383,6 +383,42 @@ assert records.read(records.taskpath('late'))==task
         self.assertEqual(self.agent("docs")[0]["documents"][0]["title"], "Result")
         self.cli("agent", "doc-init", "--project", "Test", "--title", "Result", success=False)
 
+    def test_stale_heartbeat_listing_is_read_only_and_excludes_managed_jobs(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+import time
+from bjmu_code_panel import records
+now = time.time()
+def make(uid, age, project='Study', status='running', **kwargs):
+    t = records.edit(uid,dict(project=project,name=uid,description='Verify heartbeat',
+        status=status,heartbeat_s=180,**kwargs),create=True)
+    t['updated'] = now-age
+    records.atomic(records.taskpath(uid), t)
+make('fresh', 1)
+make('manual', 600)
+make('waiting', 900, status='queued')
+make('managed', 600, slurm=True, platform='bjmu', ref='123')
+make('process', 600, watch_pid=True, pid=43)
+make('finished', 600, status='done')
+make('hidden', 600, project='Hidden')
+records.archive_project('hidden', True)
+""",
+        )
+        record = self.home / "projects/Study/tasks/manual/task.json"
+        original = record.read_bytes()
+        stale = self.agent("list", "--stale")
+        self.assertEqual([t["id"] for t in stale], ["waiting", "manual"])
+        self.assertTrue(all(t["heartbeat_stale"] for t in stale))
+        self.assertEqual(stale[1]["status"], "running")
+        self.assertEqual(stale[1]["heartbeat_s"], 180)
+        self.assertTrue(self.agent("show", "manual")["heartbeat_stale"])
+        self.assertEqual(original, record.read_bytes())
+        self.agent("update", "manual", "--note", "Process and output verified", "--eta", "unknown")
+        self.assertFalse(self.agent("show", "manual")["heartbeat_stale"])
+        self.assertEqual([t["id"] for t in self.agent("list", "--stale")], ["waiting"])
+
     def test_view_data_and_incremental_changes(self):
         self.cli("init")
         self.invoke(

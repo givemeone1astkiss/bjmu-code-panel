@@ -78,7 +78,7 @@ python panel.py open
 | `python panel.py open` | 启动服务或打开已有实例 |
 | `python panel.py stop` | 停止当前面板，不终止计算作业 |
 | `python panel.py serve` | 前台运行以排查启动问题 |
-| `python panel.py agent --help` | 查看任务、项目日志、资产和文档命令 |
+| `python panel.py agent --help` | 查看资源、任务、项目日志、资产和文档命令 |
 
 **默认端口为 8765。** 如果另一份面板已经占用它，请在新副本的 `config.json` 中选用其他空闲端口，再启动新副本。修改运行中实例的端口、WSL 发行版或日志路径前，先用原配置停止服务。后台启动日志默认为 `data/service.log`。
 
@@ -91,7 +91,23 @@ python panel.py open
 ```powershell
 python panel.py agent projects
 python panel.py agent list
+python panel.py agent list --stale
 ```
+
+`--stale` 按最后更新时间列出活跃项目中心跳过期的任务。Agent 应尽快核实真实运行状态后更新原任务。查询不会刷新心跳。
+
+### 查询候选资源
+
+启动 Panel 后，以下命令从本机服务读取 Resources 最近一次采样，返回 JSON。查询不会发起新的远程连接、分配资源或提交作业。
+
+```powershell
+python panel.py agent resources
+python panel.py agent resources --platform bjmu --type CPU
+python panel.py agent resources --platform ssh --model A100 --min-gpus 2
+python panel.py agent resources --platform local --all
+```
+
+用 `--platform` 选择平台或 SSH 主机键，用 `--partition` 指定集群分区。`--all` 展开逐卡和逐节点读数，包含忙碌设备。先看 `sources` 中的采样年龄与连接状态。默认 GPU 候选要求利用率为零、显存占用不超过 16 MiB、占用者列表明确为空且无已知任务或预留。集群还会核对 Slurm 分配量和节点状态。候选卡号仅供参考，提交前仍需确认当前占用、权限和调度限制。
 
 ## 数据和配置
 

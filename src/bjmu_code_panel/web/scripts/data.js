@@ -1,7 +1,7 @@
 let systems = [];
 const labels = {
   cancelled: 'Canceled',
-  all: 'All',
+  all: 'Active',
   running: 'Running',
   queued: 'Queued',
   failed: 'Failed',
@@ -9,6 +9,17 @@ const labels = {
   unknown: 'Unknown',
   lost: 'Stale',
   archived: 'Archived',
+};
+const statusHelp = {
+  all: 'All unarchived tasks in active projects, including finished tasks.',
+  running: 'Work is in progress.',
+  queued: 'Waiting to start or resume.',
+  failed: 'Execution ended with an error.',
+  done: 'Execution completed successfully.',
+  cancelled: 'Execution was canceled before completion.',
+  unknown: 'The current task state could not be confirmed.',
+  lost: 'The task heartbeat expired or monitoring is unavailable.',
+  archived: 'Archived tasks from active projects. Restore a task to view its details.',
 };
 const uid = (p, id) => p + '/' + id,
   pad = (i) => String(i).padStart(2, '0');

@@ -1,5 +1,6 @@
 """Coding Panel localhost service. No command, credential or arbitrary path API."""
 
+import http.client
 import http.server
 import json
 import os
@@ -7,7 +8,6 @@ import secrets
 import signal
 import threading
 import time
-import urllib.request
 from urllib.parse import urlsplit
 
 from . import assets, documents
@@ -387,11 +387,21 @@ def serve():
             (DATA / "service.json").unlink(missing_ok=True)
 
 
-def call(path, body=None, token=""):
-    req = urllib.request.Request(
-        URL + path,
-        data=json.dumps(body).encode() if body else None,
-        headers={"X-Panel": token, "Origin": URL, "Content-Type": "application/json"},
-    )
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=2) as r:
-        return json.load(r)
+def call(path, body=None, token="", *, view=None):
+    headers = {"X-Panel": token, "Origin": URL, "Content-Type": "application/json"}
+    if view:
+        headers["X-Panel-View"] = view
+    # Use the fixed local endpoint directly. Building a general URL opener for each
+    # CLI request also initializes the system certificate store on Windows.
+    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=2)
+    try:
+        data = json.dumps(body).encode() if body is not None else None
+        connection.request("POST" if data is not None else "GET", path, data, headers)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise OSError(f"Panel request failed (HTTP {response.status})")
+        return json.load(response)
+    except http.client.HTTPException as exc:
+        raise OSError("Invalid response from local Panel service") from exc
+    finally:
+        connection.close()

@@ -13,7 +13,7 @@ class FreshnessTests(unittest.TestCase):
     def test_worktop_signals(self):
         scripts = "\n".join(
             (SCRIPTS / f"{name}.js").read_text(encoding="utf8")
-            for name in ("data", "projects", "reports", "live")
+            for name in ("icons", "data", "projects", "reports", "app", "live")
         )
         checks = """
 const now = 10000;
@@ -32,6 +32,19 @@ const tasks = [manual, watched, old, done];
 const reports = [{id:'group', name:'Group', members:['manual','watched']}];
 acceptSnapshot({now, resources:hosts, tasks, reports});
 const [heartbeat, offline, review, complete] = items;
+assert.equal(labels.all, 'Active');
+for (const key of Object.keys(labels)) {
+  const filter = statusTab(key, 5);
+  assert(statusHelp[key].length > 10);
+  assert.equal(filter.split('title="' + statusHelp[key] + '"').length, 3);
+  assert(filter.includes('aria-description="' + statusHelp[key] + '"'));
+  if (!['all', 'archived'].includes(key))
+    assert(stateTag(key).includes('title="' + statusHelp[key] + '"'));
+}
+assert.match(taskStateTag(heartbeat), /Last update/);
+assert.match(taskStateTag(offline), /Host offline/);
+assert.match(taskStateTag(reportTasks[0]), /Combined report · Stale 1 · Offline 1/);
+assert.match(stateTag('failed', null, 'Error "A"'), /Error &quot;A&quot;/);
 assert.equal(stateOf(heartbeat), 'lost');
 assert.match(statusIssue(heartbeat).title, /heartbeat expired/);
 assert.equal(stateOf(offline), 'lost');
@@ -63,7 +76,10 @@ for (const item of items) {
 cleared.events[1].actor = 'Agent';
 assert.equal(lastExpiredEstimate(cleared), null);
 """
-        prelude = "const assert=require('assert').strict, location={protocol:'http:'};\n"
+        prelude = (
+            "const assert=require('assert').strict, location={protocol:'http:'};\n"
+            "const document={querySelectorAll:()=>[]};\n"
+        )
         subprocess.run(
             ["node", "-"], input=prelude + scripts + checks, encoding="utf8", timeout=10, check=True
         )

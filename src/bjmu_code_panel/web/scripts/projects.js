@@ -53,7 +53,7 @@ function journalTask(e, project) {
   const title = canViewTask(getTask(e.task))
     ? `<button class="textbtn" data-action="details" data-key="${esc(e.task)}">${name}</button>`
     : `<span>${name}</span>`;
-  return `<div class="journal-task">${title}${stateTag(e.status)}</div>`;
+  return `<div class="journal-task">${title}${stateTag(e.status, null, e.changes?.reason)}</div>`;
 }
 function logEntries(project) {
   const entries = (project.events || []).slice().reverse();

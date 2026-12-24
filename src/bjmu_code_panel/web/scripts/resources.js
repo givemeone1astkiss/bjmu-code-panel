@@ -125,7 +125,7 @@ function resourceDetail(r, node) {
         : unavailable(node)
           ? 'Unavailable'
           : 'Online';
-  const stamp = host.sampled ? 'Updated ' + time(host.sampled * 1000) : flag;
+  const hint = resourceHelp[flag] + (host.sampled ? ' Last sample ' + date(host.sampled * 1000) : '');
   const content = host.sampled
     ? node
       ? nodeStats(node)
@@ -134,7 +134,7 @@ function resourceDetail(r, node) {
       ? '<div class="blank">Waiting for data</div>'
       : '';
   return `<article class="sheet hardware${flag === 'Online' ? '' : ' lost'}" data-node="${esc(node?.name || r.host)}" aria-label="${esc(name === '-' ? alias : [name, alias].filter(Boolean).join(' '))}">
- <div class="machine-name">${ic(glyphByHost(r.host), 21)}<h2 title="${esc(id)}">${esc(name)}</h2>${alias ? `<span class="alias">${esc(alias)}</span>` : ''}${configNote(meta.note)}<span class="online" title="${stamp}"><i class="dot"></i>${flag}</span></div>
+ <div class="machine-name">${ic(glyphByHost(r.host), 21)}<h2 title="${esc(id)}">${esc(name)}</h2>${alias ? `<span class="alias">${esc(alias)}</span>` : ''}${configNote(meta.note)}<span class="online" title="${esc(hint)}"><i class="dot"></i>${flag}</span></div>
  ${content}</article>`;
 }
 function resourceNotice(r) {

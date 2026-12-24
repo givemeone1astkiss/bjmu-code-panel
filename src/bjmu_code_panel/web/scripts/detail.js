@@ -73,7 +73,7 @@ function updateDetail() {
   const statusNote = issue?.title || (t.status === 'running' || t.status === 'done' ? '' : t.note);
   replacePreserving(
     'detail',
-    `<div class="hpair task-heading"><div><h2 class="detail-title">${esc(t.name)}</h2><span class="sub muted">${esc(t.raw.project || 'Unassigned')}</span></div>${stateTag(stateOf(t), issue)}</div>
+    `<div class="hpair task-heading"><div><h2 class="detail-title">${esc(t.name)}</h2><span class="sub muted">${esc(t.raw.project || 'Unassigned')}</span></div>${taskStateTag(t, issue)}</div>
  <section class="task-description"><h3>Description</h3><p>${esc(description)}</p></section>
  ${executionInfo(t)}
  <div class="metrics" id="taskTimes">

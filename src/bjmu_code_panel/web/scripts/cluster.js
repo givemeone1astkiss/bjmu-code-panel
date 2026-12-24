@@ -166,12 +166,13 @@ function storageRows(r) {
      const title = uiLabel(k, k === 'group' ? 'Group' : 'User') + ' · ' + (s?.[k] || '—');
      const used = v ? quotaValue(v.used) + (v.limit ? ' / ' + quotaValue(v.limit) : '') : '—';
      const tooltip = v
-       ? 'Used ' +
+       ? (stale ? 'Quota data may be outdated. ' : '') +
+         'Used ' +
          quotaValue(v.used) +
          (v.limit ? ' · Free ' + quotaValue(Math.max(0, v.limit - v.used)) : '') +
          ' · ' +
          time(v.sampled * 1000)
-       : 'Stale';
+       : 'No quota sample is available.';
      return `<div class="quota${ratio >= display.cluster.quotaWarningPercent ? ' high' : ''}${stale ? ' stale' : ''}" title="${esc(tooltip)}">
     <div class="quota-label"><span>${esc(title)}</span><b>${state}</b></div>
     <div class="quota-meter"><span class="track"><span class="fill" style="width:${Math.min(100, ratio || 0)}%"></span></span><span>${used}</span></div>
