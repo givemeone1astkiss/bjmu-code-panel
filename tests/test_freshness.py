@@ -33,6 +33,21 @@ const reports = [{id:'group', name:'Group', members:['manual','watched']}];
 acceptSnapshot({now, resources:hosts, tasks, reports});
 const [heartbeat, offline, review, complete] = items;
 assert.equal(labels.all, 'Active');
+assert.equal(labels.cancelled, 'Canceled');
+const keys = ['all','running','queued','failed','done','unknown','lost','cancelled','archived'];
+const expectedTabs = (counts={}) => keys.map(k => statusTab(k, counts[k] ?? 0)).join('');
+assert.equal(statusTabs([], []), expectedTabs());
+assert.equal(statusTabs(visibleTasks(items, 'no-such-task'), []), expectedTabs());
+assert.equal(statusTabs(visibleTasks(items, 'watched'), []), expectedTabs({all:1, lost:1}));
+assert.doesNotMatch(statusTab('failed', 2), /problem/);
+tab = 'cancelled';
+const mixed = [heartbeat, offline, review, {status:'unknown'}, {status:'cancelled'}];
+assert.equal(statusTabs(mixed, [complete]),
+  expectedTabs({all:5, running:1, unknown:1, lost:2, cancelled:1, archived:1}));
+const noMatch = statusTabs([review], []);
+assert.equal(noMatch, expectedTabs({all:1, running:1}));
+assert.match(noMatch, /data-tab="cancelled" aria-pressed="true"/);
+tab = 'all';
 for (const key of Object.keys(labels)) {
   const filter = statusTab(key, 5);
   assert(statusHelp[key].length > 10);

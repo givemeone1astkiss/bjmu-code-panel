@@ -502,10 +502,6 @@ main {
   background: var(--bluebg);
   color: var(--brand);
 }
-.tab.problem:not(.on) .num {
-  background: var(--red-bg);
-  color: var(--red);
-}
 .tools {
   gap: 10px;
 }

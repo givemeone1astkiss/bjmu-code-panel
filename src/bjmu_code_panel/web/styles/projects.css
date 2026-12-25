@@ -135,21 +135,31 @@
     flex: 1;
   }
 }
-@media (max-width: 520px) {
-  .workspace #tabs {
-    display: flex;
-    flex-wrap: wrap;
-    row-gap: 8px;
+.workspace #tabs {
+  width: 100%;
+  gap: 8px 4px;
+}
+#tabs .tab {
+  flex: 1 0 auto;
+  padding-inline: 5px;
+  gap: 4px;
+  font-size: 12px;
+}
+#tabs .num {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 740px) {
+  #tabs .tab {
+    flex-basis: 18%;
   }
-  .workspace .tab {
-    flex: 1 0 auto;
-    padding-inline: 12px;
+}
+@media (max-width: 560px) {
+  #tabs .tab {
+    flex-basis: 30%;
   }
 }
 @media (max-width: 360px) {
-  .workspace .tab {
-    gap: 4px;
-  }
   .workspace .tools .search {
     gap: 6px;
     padding-inline: 12px;
@@ -345,11 +355,6 @@ button.project-pick:hover,
   }
   .workspace .tools {
     gap: 12px;
-  }
-  .workspace .tab {
-    padding: 10px 12px;
-    gap: 6px;
-    font-size: 12px;
   }
   .workspace .cols {
     padding-inline: 16px;

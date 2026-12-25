@@ -38,9 +38,16 @@ function taskStateTag(t, issue = statusIssue(t)) {
 }
 function statusTab(key, count) {
   const active = key === tab;
-  const problem = key === 'failed' && count > 0;
   const hint = esc(statusHelp[key]);
-  return `<button data-action="status" data-tab="${key}" aria-pressed="${active}" title="${hint}" aria-description="${hint}" class="tab ${active ? 'on' : ''} ${problem ? 'problem' : ''}">${labels[key]} <span class="num" title="${hint}">${count}</span></button>`;
+  return `<button data-action="status" data-tab="${key}" aria-pressed="${active}" title="${hint}" aria-description="${hint}" class="tab${active ? ' on' : ''}">${labels[key]} <span class="num" title="${hint}">${count}</span></button>`;
+}
+function statusTabs(list, saved) {
+  const counts = { all: list.length, archived: saved.length };
+  for (const task of list) {
+    const key = stateOf(task);
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return Object.keys(labels).map((key) => statusTab(key, counts[key] || 0)).join('');
 }
 function taskPlatforms(t) {
   const hosts = [...new Set(sourcesOf(t).map((m) => systems[m.p]))];
@@ -175,30 +182,16 @@ function render() {
   $('warning').innerHTML = ic('info', 17) + '<div>' + esc(warning) + '</div>';
   const devices = new Set(systems.map((item) => item.device));
   if (deviceFilter && !devices.has(deviceFilter)) deviceFilter = '';
-  const list = visibleTasks(tasksForScreen()),
-    saved = visibleTasks(items.filter((t) => archived.has(t.key))),
-    counts = { all: list.length, archived: saved.length };
-  list.forEach((t) => {
-    const name = stateOf(t);
-    counts[name] = (counts[name] || 0) + 1;
-  });
-  const keys = [
-    'all',
-    'running',
-    'queued',
-    'failed',
-    'done',
-    ...['unknown', 'lost'].filter((k) => counts[k] || tab === k),
-  ];
-  if (counts.cancelled || tab === 'cancelled') keys.push('cancelled');
-  keys.push('archived');
-  replacePreserving('tabs', keys.map((k) => statusTab(k, counts[k] || 0)).join(''));
+  const query = $('q').value.trim().toLowerCase();
+  const list = visibleTasks(tasksForScreen(), query),
+    saved = visibleTasks(items.filter((t) => archived.has(t.key)), query);
+  replacePreserving('tabs', statusTabs(list, saved));
   for (const button of $('deviceFilters').children) {
     button.hidden = !devices.has(button.dataset.device);
     button.setAttribute('aria-pressed', String(button.dataset.device === deviceFilter));
   }
   const visible = sortedTasks(tab === 'archived' ? saved : list),
-    filtered = deviceFilter || tab !== 'all' || $('q').value;
+    filtered = deviceFilter || tab !== 'all' || query;
   replacePreserving(
     'rows',
     visible.length

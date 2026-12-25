@@ -433,8 +433,7 @@ main {
 .notice.error .ico,
 #warning .ico,
 .status.failed .ico,
-.status.lost .ico,
-.problem .num {
+.status.lost .ico {
   color: var(--color-coral);
 }
 .bar {
@@ -460,17 +459,13 @@ main {
   gap: 6px;
 }
 .num,
-.tab.on .num,
-.tab.problem:not(.on) .num {
+.tab.on .num {
   background: transparent;
   color: inherit;
   font-size: 12px;
   min-width: 0;
   padding: 0;
   font-weight: 500;
-}
-.tab.problem:not(.on) .num {
-  color: var(--ink);
 }
 .tools {
   gap: 16px;

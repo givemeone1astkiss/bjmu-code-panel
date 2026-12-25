@@ -1,6 +1,6 @@
 let systems = [];
+// Keep the Worktop filters in this order, even when a status has no matches.
 const labels = {
-  cancelled: 'Canceled',
   all: 'Active',
   running: 'Running',
   queued: 'Queued',
@@ -8,6 +8,7 @@ const labels = {
   done: 'Done',
   unknown: 'Unknown',
   lost: 'Stale',
+  cancelled: 'Canceled',
   archived: 'Archived',
 };
 const statusHelp = {
@@ -178,26 +179,23 @@ let pinned = new Set(),
 function stateOf(t) {
   return t.off && !finished(t) ? 'lost' : t.status;
 }
-function visibleTasks(tasks) {
-  return tasks.filter((t) =>
-    sourcesOf(t).some(
-      (m) =>
-        (!projectFilter || projectOf(m) === projectFilter) &&
-        (!deviceFilter || systems[m.p].device === deviceFilter),
-    ),
-  );
-}
-function sortedTasks(list) {
-  const query = $('q').value.trim().toLowerCase();
-  const filtered = list.filter(
+function visibleTasks(tasks, query) {
+  return tasks.filter(
     (t) =>
-      (tab === 'all' || tab === 'archived' || tab === stateOf(t)) &&
+      sourcesOf(t).some(
+        (m) =>
+          (!projectFilter || projectOf(m) === projectFilter) &&
+          (!deviceFilter || systems[m.p].device === deviceFilter),
+      ) &&
       (!query ||
         [t.name, t.raw.name, t.id, t.desc, t.raw.description, t.raw.detail, t.raw.reason, sourceText(t)]
           .join(' ')
           .toLowerCase()
           .includes(query)),
   );
+}
+function sortedTasks(list) {
+  const filtered = list.filter((t) => tab === 'all' || tab === 'archived' || tab === stateOf(t));
   return filtered.sort(
     (a, b) =>
       (tab !== 'archived' && Number(pinned.has(b.key)) - Number(pinned.has(a.key))) ||
