@@ -1,9 +1,9 @@
-function showPane(title, content, drawer = false) {
+function showPane(title, content, drawer = false, controls = '') {
   dialogKey = null;
   const pane = $('pane');
   pane.className = drawer ? 'drawer' : 'modal';
   $('paneBody').innerHTML =
-    `<div class="pane-head hpair"><h2 id="paneTitle">${title}</h2><button class="ib" data-action="close" aria-label="Close">${ic('x', 20)}</button></div>${content}`;
+    `<div class="pane-head hpair"><h2 id="paneTitle"${controls ? ' hidden' : ''}>${title}</h2>${controls}<button class="ib" data-action="close" aria-label="Close">${ic('x', 20)}</button></div>${content}`;
   if (!pane.open) {
     focusOnClose = document.activeElement;
     pane.showModal();

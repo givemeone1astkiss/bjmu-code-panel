@@ -250,14 +250,22 @@ button.project-pick:hover,
 .log-link:hover {
   color: var(--brand);
 }
+#paneBody:has(> #projectLog) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+}
 #projectLog {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline-offset: -4px;
   padding: 0 32px 32px;
 }
 .journal-filters {
+  flex: 1;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  margin: 8px 0;
 }
 .journal-filters .tab {
   min-height: 42px;
@@ -382,6 +390,14 @@ button.project-pick:hover,
 @media (max-width: 520px) {
   .workspace {
     gap: 24px;
+  }
+  .pane-head:has(.journal-filters) {
+    padding: 20px 20px 12px;
+    gap: 12px;
+  }
+  .journal-filters .tab {
+    font-size: 12px;
+    padding-inline: 2px;
   }
   #projectLog {
     padding: 0 20px 24px;

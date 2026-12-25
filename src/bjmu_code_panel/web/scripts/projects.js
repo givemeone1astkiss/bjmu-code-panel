@@ -59,6 +59,11 @@ function journalTask(e, project) {
   return `<div class="journal-task">${title}${status}</div>`;
 }
 const logTypes = { all: 'All', new: 'New', check: 'Check', result: 'Result' };
+function logFilters(filter = 'all') {
+  return Object.entries(logTypes).map(([type, label]) =>
+    `<button type="button" class="tab${filter === type ? ' on' : ''}" data-action="logType" data-key="${type}" aria-pressed="${filter === type}" aria-controls="journalEntries">${label}</button>`,
+  ).join('');
+}
 function logEntries(project, filter = 'all') {
   const entries = (project.events || []).filter((e) =>
     (!e.actor || e.actor === 'Agent') &&
@@ -66,12 +71,8 @@ function logEntries(project, filter = 'all') {
     e.type !== 'all' && Object.hasOwn(logTypes, e.type) &&
     (filter === 'all' || e.type === filter),
   ).reverse();
-  const filters = Object.entries(logTypes).map(([type, label]) =>
-    `<button type="button" class="tab${filter === type ? ' on' : ''}" data-action="logType" data-key="${type}" aria-pressed="${filter === type}" aria-controls="journalEntries">${label}</button>`,
-  );
   const empty = filter === 'all' ? 'No log entries yet' : `No ${filter} entries`;
-  return `<div class="journal-filters" role="group" aria-label="Filter project log by type">${filters.join('')}</div>
- <div id="journalEntries" class="journal">${entries
+  return `<div id="journalEntries" class="journal">${entries
    .map((e) => {
      const fields = e.changes || {},
        summary = [
@@ -89,7 +90,12 @@ function logEntries(project, filter = 'all') {
 function projectLog(id) {
   const p = projects.find((x) => x.id === id);
   if (!p || p.archived) return;
-  showPane('Project Log', `<section id="projectLog" data-project="${esc(id)}"></section>`, true);
+  showPane(
+    'Project Log',
+    `<section id="projectLog" data-project="${esc(id)}" tabindex="0" aria-label="Log entries"></section>`,
+    true,
+    `<div id="journalFilters" class="journal-filters" role="group" aria-label="Filter project log by type">${logFilters()}</div>`,
+  );
   replacePreserving('projectLog', logEntries(p));
 }
 function updateLog(filter) {
@@ -97,6 +103,10 @@ function updateLog(filter) {
   if (!el || !$('pane').open) return;
   const p = projects.find((x) => x.id === el.dataset.project);
   if (!p || p.archived) return $('pane').close();
-  if (Object.hasOwn(logTypes, filter)) el.dataset.filter = filter;
+  if (Object.hasOwn(logTypes, filter) && filter !== (el.dataset.filter || 'all')) {
+    el.dataset.filter = filter;
+    replacePreserving('journalFilters', logFilters(filter));
+    el.scrollTop = 0;
+  }
   replacePreserving('projectLog', logEntries(p, el.dataset.filter));
 }

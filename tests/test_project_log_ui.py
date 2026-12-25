@@ -21,7 +21,11 @@ const setInterval = () => {};
 const location = {protocol:'http:', hostname:'127.0.0.1'};
 const drawer = {open:true, close() {this.open = false;}};
 const log = {dataset:{project:'demo'}, contains:()=>false};
-const document = {querySelectorAll:()=>[], getElementById:id=>({projectLog:log, pane:drawer})[id]};
+const filters = {contains:()=>false};
+const body = {querySelector:()=>({focus(){}})};
+const document = {querySelectorAll:()=>[], getElementById:id=>({
+  projectLog:log, pane:drawer, paneBody:body, journalFilters:filters,
+})[id]};
 """
         checks = r"""
 const created = {actor:'Agent', action:'attach', type:'new', at:100, task:'t1',
@@ -50,7 +54,11 @@ function titles() {
     return title;
   });
 }
-updateLog();
+projectLog('demo');
+assert.match(body.innerHTML, /<h2 id="paneTitle" hidden>Project Log<\/h2>/);
+assert.match(body.innerHTML, /class="pane-head hpair".*id="journalFilters".*data-action="close".*id="projectLog"/);
+assert.equal((body.innerHTML.match(/data-action="logType"/g) || []).length, 4);
+assert.doesNotMatch(log.innerHTML, /data-action="logType"/);
 assert.deepEqual(types(), ['result','check','new']);
 assert.doesNotMatch(log.innerHTML, /project-title|<h3>Demo<\/h3>|copyProject|Copy path/);
 const [resultTitle, checkTitle, linkedTitle] = titles();
@@ -64,11 +72,16 @@ assert.match(log.innerHTML, /Read &lt;trial&gt;/);
 assert.match(log.innerHTML, /Collect predictions/);
 assert.ok(log.innerHTML.includes(date(created.at * 1000)));
 assert.equal(events[0], created);
+log.scrollTop = 290;
 updateLog('check');
+assert.equal(log.scrollTop, 0);
 assert.deepEqual(types(), ['check']);
-assert.match(log.innerHTML, /data-key="check" aria-pressed="true"/);
+assert.match(filters.innerHTML, /data-key="check" aria-pressed="true"/);
 projects[0].events.push({type:'check', at:400, title:'Test <A> & B', status:'running', note:'Later check.'});
+log.scrollTop = 150;
 updateLog();
+assert.equal(log.scrollTop, 150);
+assert.match(filters.innerHTML, /data-key="check" aria-pressed="true"/);
 assert.deepEqual(types(), ['check','check']);
 const [customTitle, oldTitle] = titles();
 assert.match(customTitle, /Test &lt;A&gt; &amp; B/);
