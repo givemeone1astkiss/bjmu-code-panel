@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import billing
 from .configuration import FILES, platform_enabled
 from .panel_paths import ROOT
 from .project_log import TYPES as LOG_TYPES
@@ -20,6 +21,7 @@ from .records import (
     all_projects,
     all_tasks,
     edit,
+    include_accounting,
     key,
     progress_path,
     project_note,
@@ -56,6 +58,7 @@ def heartbeat_stale(t, now):
 
 def brief(t, now=None):
     project = t.get("project") or "Unassigned"
+    billing.price(t, FILES.current[1], t["status"] in FINAL)
     return {
         **{
             k: t.get(k)
@@ -77,6 +80,17 @@ def brief(t, now=None):
                 "compute_type",
                 "gpu_model",
                 "gpu_count",
+                "gpu_requested",
+                "cpu_count",
+                "cpu_requested",
+                "partition",
+                "node",
+                "estimated_s",
+                "billing_unit",
+                "hourly_rate_cny",
+                "billed_seconds",
+                "budget_cny",
+                "cost_cny",
                 "gpu_observed",
                 "etd_at",
                 "etd_source",
@@ -229,9 +243,27 @@ def main(argv=None):
             )
             q.add_argument("--gpu-model", help="GPU model, e.g. A800. Omit for CPU")
             q.add_argument(
-                "--gpus", type=int, dest="gpu_count", help="Verified GPU count. Omit for CPU"
+                "--gpus",
+                type=int,
+                dest="gpu_count",
+                help="Total GPUs requested when queued, allocated when running",
             )
+            q.add_argument(
+                "--cpus", type=int, dest="cpu_count", help="Total CPU cores across all nodes"
+            )
+            q.add_argument("--partition", help="BJMU billing partition")
+            q.add_argument("--node", help="Actual BJMU node name(s), comma separated")
             eta = q.add_mutually_exclusive_group()
+            eta.add_argument(
+                "--estimated-hours",
+                type=float,
+                help="Expected total runtime in hours, excluding queue time",
+            )
+            eta.add_argument(
+                "--estimated-s",
+                type=int,
+                help="Expected total runtime in seconds, excluding queue time",
+            )
             eta.add_argument(
                 "--eta",
                 help="Estimated finish as ISO local time or with UTC offset, or unknown to clear",
@@ -245,6 +277,7 @@ def main(argv=None):
                 q.add_argument("--" + k)
         if sub in ["register", "update"]:
             q.add_argument("--status", choices=sorted(STATES))
+            q.add_argument("--ended", help="Verified completion time of a finished task, ISO time")
             start = q.add_mutually_exclusive_group()
             start.add_argument("--etd", help="Expected start for a queued job, ISO time or unknown")
             start.add_argument(
@@ -275,6 +308,7 @@ def main(argv=None):
         if args["stale"]:
             tasks = [t for t in tasks if heartbeat_stale(t, now)]
             tasks.sort(key=lambda t: t["updated"])
+        include_accounting(tasks)
         write([brief(t, now) for t in tasks])
         return 0
     if action == "projects":
@@ -315,16 +349,24 @@ def main(argv=None):
             )
         )
         return 0
-    for option, field in (("etd", "etd_at"), ("started", "started"), ("eta", "eta_at")):
+    for option, field in (
+        ("etd", "etd_at"),
+        ("started", "started"),
+        ("ended", "ended"),
+        ("eta", "eta_at"),
+    ):
         stamp = args.pop(option, None)
         if stamp is None:
             continue
-        if option != "started" and stamp.lower() == "unknown":
+        if option in ("etd", "eta") and stamp.lower() == "unknown":
             args[field] = None
             continue
         if not any(c in stamp for c in ("T", " ")):
             raise ValueError(f"Use --{option} YYYY-MM-DDTHH:MM:SS with an optional UTC offset")
         args[field] = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    hours = args.pop("estimated_hours", None)
+    if hours is not None:
+        args["estimated_s"] = hours * 3600
     remaining = args.pop("remaining_s", None)
     if remaining is not None:
         if remaining <= 0:
@@ -339,6 +381,8 @@ def main(argv=None):
         t = read_task(path, project)
         if not t or not platform_enabled(t["platform"], display):
             raise ValueError("Record not found")
+        include_accounting([t])
+        billing.price(t, display, t["status"] in FINAL)
         write(dict(t, heartbeat_stale=heartbeat_stale(t, time.time())))
         return 0
     if action in ("run", "_worker"):
@@ -395,6 +439,10 @@ def main(argv=None):
                         "compute_type",
                         "gpu_model",
                         "gpu_count",
+                        "cpu_count",
+                        "partition",
+                        "node",
+                        "estimated_s",
                         "etd_at",
                         "started",
                         "eta_at",

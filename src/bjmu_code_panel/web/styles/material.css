@@ -666,7 +666,8 @@ dialog::backdrop {
   margin: 24px 0;
 }
 .task-description h3,
-.device-line > span {
+.device-line > span,
+.device-line b::before {
   font-size: 12px;
   font-weight: 400;
   color: var(--muted);
@@ -684,18 +685,28 @@ dialog::backdrop {
 .device-line,
 #taskTimes {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
   gap: 8px;
   padding: 0 8px;
+}
+.with-gpu .device-line {
+  grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.device-total {
+  align-items: baseline;
+  padding-top: 6px;
+}
+.device-total > span {
+  grid-column: 1 / -2;
 }
 #taskTimes {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.device-line > :nth-child(2),
+.device-line > :not(:first-child, :last-child),
 #taskTimes > span:is(:nth-child(2), :nth-child(3)) {
   text-align: center;
 }
-.device-line > :nth-child(3),
+.device-line > :last-child,
 #taskTimes > span:last-child {
   text-align: right;
 }
@@ -722,7 +733,30 @@ dialog::backdrop {
 @media (max-width: 450px) {
   .device-line,
   #taskTimes {
-    padding: 0;
+    padding-inline: 0;
+  }
+  .execution .device-line {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .execution .device-head {
+    display: none;
+  }
+  .execution {
+    gap: 16px;
+  }
+  .device-line:not(.device-total) b::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+  }
+  .execution .device-line > :nth-child(odd) {
+    text-align: left;
+  }
+  .execution .device-line > :nth-child(even) {
+    text-align: right;
+  }
+  .device-line b:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   #taskTimes {
     grid-template-columns: repeat(2, minmax(0, 1fr));

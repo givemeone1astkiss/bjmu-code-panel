@@ -38,9 +38,23 @@ def timestamp(value):
         return None
 
 
-def gpu(s):
-    x = re.search(r"(?:^|,)gres/gpu=(\d+)", s)
-    return int(x.group(1)) if x else 0
+def gpu(s, default=0):
+    # Slurm may list the same grants as both a total and per-model quantities.
+    total = re.search(r"(?:^|,)gres/gpu=(\d+)(?:,|$)", s)
+    if total:
+        return int(total[1])
+    typed = re.findall(r"(?:^|,)gres/gpu:[^,=]+=(\d+)(?=,|$)", s)
+    return sum(map(int, typed)) if typed else default
+
+
+def read_tres(row, value, requested):
+    """Never convert requested resources into evidence of actual allocation."""
+    cores = re.search(r"(?:^|,)cpu=(\d+)(?:,|$)", value)
+    cards = gpu(value, None)
+    if cores:
+        row["cpu_requested" if requested else "cpu_count"] = int(cores[1])
+    if cards is not None:
+        row["gpu_requested" if requested else "gpu_count"] = cards
 
 
 def gpu_model(f):
@@ -71,6 +85,36 @@ def hosts(spec, known):
                 for x, choices in zip(match.groups(), ranges)
             ):
                 yield name
+
+
+def allocated_nodes(row, spec):
+    # A historical allocation may include retired nodes. Expand the entire list
+    # or omit it, never price a partial match against today's inventory.
+    if not spec or spec.lower() in ("none", "unknown", "null"):
+        return
+    names = []
+    terms = re.split(r",(?![\d,-]*\])", spec)
+    for term in terms:
+        parts = re.split(r"\[([\d,-]+)\]", term)
+        prefixes = [parts[0]]
+        for group, suffix in zip(parts[1::2], parts[2::2]):
+            indices = []
+            for item in group.split(","):
+                match = re.fullmatch(r"(\d{1,9})(?:-(\d{1,9}))?", item)
+                if not match:
+                    return
+                start, end = int(match[1]), int(match[2] or match[1])
+                size = (end - start + 1 + len(indices)) * len(prefixes)
+                if end < start or len(names) + size > 4096:
+                    return
+                indices.extend(str(i).zfill(len(match[1])) for i in range(start, end + 1))
+            prefixes = [base + index + suffix for base in prefixes for index in indices]
+        if not all(re.fullmatch(r"[\w.-]+", name) for name in prefixes):
+            return
+        names.extend(prefixes)
+    value = ",".join(names)
+    if len(value) <= 4096:  # Same limit as the task record. Never truncate a host list.
+        row["node"] = value
 
 
 def sensor(value):
@@ -169,9 +213,18 @@ def reservations(known, jobs):
             job["elapsed"] = seconds(runtime[1])
         if "JobState=" in line:
             running = bool(re.search(r"\bJobState=(?:RUNNING|COMPLETING)\b", line))
-        allocation = re.search(r"\bAllocTRES=(\S+)", line)
-        if running and allocation and job["job"] in jobs and "cpu=" in allocation[1]:
-            jobs[job["job"]]["gpu_count"] = gpu(allocation[1])
+        row = jobs.get(job["job"])
+        if (
+            row
+            and row["state"] in ("PENDING", "RUNNING", "COMPLETING")
+            and line.lstrip().startswith(("ReqTRES=", "AllocTRES=", "TRES=", "NumNodes="))
+        ):
+            # Legacy TRES is a request until the job is actually running.
+            for kind, value in re.findall(r"(?:^|\s)(ReqTRES|AllocTRES|TRES)=(\S+)", line):
+                if kind == "ReqTRES" or (kind == "TRES" and row["state"] == "PENDING"):
+                    read_tres(row, value, True)
+                elif running and row["state"] != "PENDING":
+                    read_tres(row, value, False)
         if not (running and job.get("user") and "GRES_IDX=" in line):
             continue
         spec = re.search(r"\bNodes=(\S+)", line)
@@ -303,53 +356,71 @@ if watched:
             os.environ["USER"],
             "--jobs=" + ",".join(watched),
             "-o",
-            "%i|%T|%M|%P|%b|%S|%R|%Z",
+            "%i|%T|%M|%P|%b|%S|%R|%C|%D|%N|%Z",
         )
     except subprocess.CalledProcessError:
         # A job that has already left the queue can make a targeted lookup fail.
         queue = []
     for line in queue:
-        id, state, elapsed, part, request, start, reason, wd = line.split("|", 7)
+        fields = line.split("|", 10)
+        if len(fields) < 8:
+            continue
+        id, state, elapsed, part, request, start, reason = fields[:7]
         if id not in watched:
             continue
-        jobs[id] = dict(
+        cores, count, spec, wd = fields[7:] if len(fields) == 11 else ("", "", reason, fields[7])
+        row = jobs[id] = dict(
             state=state,
             start=timestamp(start),
-            elapsed=seconds(elapsed),
+            elapsed=seconds(elapsed)
+            if re.fullmatch(r"(?:\d+-)?\d+:\d+(?::\d+)?", elapsed)
+            else None,
             part=part,
             request=request,
             reason=reason.strip("()"),
         )
+        # %C changes meaning on allocation. During COMPLETING it can be partial.
+        if cores.isdigit() and state in ("PENDING", "RUNNING"):
+            row["cpu_requested" if state == "PENDING" else "cpu_count"] = int(cores)
+        if state == "RUNNING":
+            allocated_nodes(row, spec)
+        # %b is per node. A whole-job ReqTRES, when available, takes precedence.
+        per_node = re.findall(r"(?:^|,)(?:gres/)?gpu:(?:[^:,]+:)?(\d+)(?=,|\(|$)", request)
+        if per_node and count.isdigit() and int(count):
+            row["gpu_requested"] = sum(map(int, per_node)) * int(count)
         if state == "RUNNING" and "gpu:" not in request:
-            reports.append((wd, id, reason))
+            reports.append((wd, id, spec))
 missing = [x for x in watched + history if x not in jobs]
 if missing:
+    args = ("sacct", "-n", "-X", "-P", "-u", os.environ["USER"], "-j", ",".join(missing), "-o")
+    basic = "JobID,State,ElapsedRaw,Partition,ExitCode,Start,End"
     try:
-        for line in get(
-            "sacct",
-            "-n",
-            "-X",
-            "-P",
-            "-u",
-            os.environ["USER"],
-            "-j",
-            ",".join(missing),
-            "-o",
-            "JobID,State,ElapsedRaw,Partition,ExitCode,Start,End",
-        ):
-            id, state, elapsed, part, code, start, end = line.split("|")[:7]
-            if id in missing:
-                jobs[id] = dict(
-                    state=state.split()[0].rstrip("+"),
-                    start=timestamp(start),
-                    end=timestamp(end),
-                    elapsed=int(elapsed),
-                    part=part,
-                    request="",
-                    reason="exit " + code,
-                )
-    except Exception:
-        pass
+        try:
+            accounting = get(*args, basic + ",AllocTRES,AllocCPUS,NodeList,ReqTRES")
+        except subprocess.CalledProcessError:
+            accounting = get(*args, basic)
+    except (OSError, subprocess.SubprocessError):
+        accounting = []
+    for line in accounting:
+        fields = line.split("|")
+        if len(fields) < 7 or fields[0] not in missing or not fields[1].strip():
+            continue
+        id, state, elapsed, part, code, start, end = fields[:7]
+        alloc, cores, spec, request = (fields[7:] + [""] * 4)[:4]
+        row = jobs[id] = dict(
+            state=state.split()[0].rstrip("+"),
+            start=timestamp(start),
+            end=timestamp(end),
+            elapsed=int(elapsed) if elapsed.isdigit() else None,
+            part=part,
+            request="",
+            reason="exit " + code,
+        )
+        read_tres(row, request, True)
+        read_tres(row, alloc, False)
+        if cores.isdigit():
+            row["cpu_count"] = int(cores)
+        allocated_nodes(row, spec)
 owners = None
 try:
     counts = {}

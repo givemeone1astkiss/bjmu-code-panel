@@ -201,31 +201,33 @@ def summarize(nodes):
     )
 
 
+SLURM_STATES = {
+    "PENDING": "queued",
+    "CONFIGURING": "queued",
+    "RUNNING": "running",
+    "COMPLETING": "running",
+    "COMPLETED": "done",
+    "CANCELLED": "cancelled",
+    "REQUEUED": "queued",
+    "SUSPENDED": "queued",
+    **{
+        k: "failed"
+        for k in (
+            "FAILED",
+            "OUT_OF_MEMORY",
+            "TIMEOUT",
+            "PREEMPTED",
+            "BOOT_FAIL",
+            "DEADLINE",
+            "NODE_FAIL",
+            "REVOKED",
+        )
+    },
+}
+
+
 def reconcile_jobs(jobs, tracked):
     """Refresh explicitly registered runs only. A queue sample never creates a task."""
-    states = {
-        "PENDING": "queued",
-        "CONFIGURING": "queued",
-        "RUNNING": "running",
-        "COMPLETING": "running",
-        "COMPLETED": "done",
-        "CANCELLED": "cancelled",
-        "REQUEUED": "queued",
-        "SUSPENDED": "queued",
-        **{
-            k: "failed"
-            for k in (
-                "FAILED",
-                "OUT_OF_MEMORY",
-                "TIMEOUT",
-                "PREEMPTED",
-                "BOOT_FAIL",
-                "DEADLINE",
-                "NODE_FAIL",
-                "REVOKED",
-            )
-        },
-    }
     reasons = {
         "JobHeldUser": "Held by user",
         "JobHeldAdmin": "Held by admin",
@@ -252,9 +254,9 @@ def reconcile_jobs(jobs, tracked):
             continue
         req = r.get("request", "")
         counts = re.findall(r"(?:^|,)gpu:(?:[^:,]+:)?(\d+)(?=,|\(|$)", req)
-        requested = sum(map(int, counts)) if counts else None
+        requested = r.get("gpu_requested", sum(map(int, counts)) if counts else None)
         gpu_req = " · GPU × " + str(requested) if requested else ""
-        state = states.get(r["state"], "unknown")
+        state = SLURM_STATES.get(r["state"], "unknown")
         reason = reasons.get(r["reason"], r["reason"])
         if state == "failed":
             reason = {"OUT_OF_MEMORY": "Out of memory", "TIMEOUT": "Time limit reached"}.get(
@@ -262,11 +264,19 @@ def reconcile_jobs(jobs, tracked):
             )
         patch = dict(
             status=state,
-            elapsed_s=r["elapsed"],
             slurm_state=r["state"],
             reason=reason,
             detail=r["part"] + gpu_req,
         )
+        elapsed = r.get("elapsed")
+        if elapsed is not None:
+            patch["elapsed_s"] = elapsed
+            if state in FINAL:
+                # Billing follows the allocation, even when the workload started later.
+                patch["billed_seconds"] = elapsed
+        for key in ("node", "cpu_count", "cpu_requested"):
+            if r.get(key) is not None:
+                patch[key] = r[key]
         now = time.time()
         start = r.get("start")
         if state == "queued":
@@ -287,9 +297,9 @@ def reconcile_jobs(jobs, tracked):
                 patch["elapsed_s"] = round(boundary - old["started"], 3)
             elif start and 0 < start <= boundary:
                 patch["started"] = start
-            elif r["elapsed"] > 0 and (state == "running" or "ended" in patch):
+            elif elapsed and elapsed > 0 and (state == "running" or "ended" in patch):
                 # A run may be attached hours after launch. Keep a stable fallback.
-                inferred = boundary - r["elapsed"]
+                inferred = boundary - elapsed
                 if not old["started"] or inferred < old["started"] - 3:
                     patch["started"] = inferred
         if r.get("part"):
@@ -366,13 +376,13 @@ def interval(host, display=None):
 
 
 def accounting_times(tasks, previous, channel, tracked):
-    """Look up completed jobs registered after exit without rewriting project events."""
+    """Reuse the regular sample to recover timing and charges without editing old archives."""
     missing = {
         t["ref"]: t
         for t in tasks
         if t.get("slurm")
-        and t["status"] == "done"
-        and not t.get("started")
+        and t["status"] in FINAL
+        and (not t.get("started") or t.get("cost_cny") is None)
         and not t.get("archived")
         and t.get("ended")
     }
@@ -380,7 +390,9 @@ def accounting_times(tasks, previous, channel, tracked):
     cache = {
         ref: entry
         for ref, entry in previous.get("accounting", {}).items()
-        if ref in missing and entry.get("created") == missing[ref]["created"]
+        if ref in missing
+        and entry.get("created") == missing[ref]["created"]
+        and ("billed_seconds" in entry or "retry" in entry)
     }
     due = [
         ref for ref in missing if ref not in cache or cache[ref].get("retry", float("inf")) <= now
@@ -391,12 +403,20 @@ def accounting_times(tasks, previous, channel, tracked):
         start, end = job.get("start"), job.get("end")
         entry = {"created": missing[ref]["created"]}
         if (
-            job.get("state") == "COMPLETED"
+            SLURM_STATES.get(job.get("state")) == missing[ref]["status"]
             and start
             and end
             and 0 < start <= end <= missing[ref]["ended"] + 5
+            and job.get("elapsed") is not None
         ):
-            entry.update(started=start, ended=end, elapsed_s=job["elapsed"])
+            entry.update(
+                started=start, ended=end, elapsed_s=job["elapsed"], billed_seconds=job["elapsed"]
+            )
+            if job.get("part"):
+                entry["partition"] = job["part"]
+            for name in ("node", "cpu_count", "gpu_count"):
+                if job.get(name) is not None:
+                    entry[name] = job[name]
         else:
             entry["retry"] = now + 3600
         cache[ref] = entry

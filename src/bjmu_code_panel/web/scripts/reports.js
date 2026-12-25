@@ -78,18 +78,42 @@ function deviceLabel(id) {
   const name = hostName(id);
   return isSSH(id) && name !== id ? name + ' · ' + id : name;
 }
+const cny = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const preciseCny = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+function amountCny(value, precise = false) {
+  if (!Number.isFinite(value)) return '—';
+  const formatter = precise || (value > 0 && value < 0.01) ? preciseCny : cny;
+  return '¥' + formatter.format(value);
+}
+function executionCost(row, complete) {
+  const value = complete ? row.cost_cny : row.budget_cny;
+  const hint = `${complete ? 'Cost' : 'Budget'} ${amountCny(value, true)}`;
+  return `<b role="cell" data-label="Budget / Cost" title="${hint}" aria-label="${hint}">${amountCny(value)}</b>`;
+}
 function executionInfo(t) {
-  const rows = t.raw.execution || [{ device: t.raw.platform, type: t.raw.compute_type, gpus: [] }];
+  const complete = t.raw.finished ?? finished(t);
+  const rows = t.raw.execution?.length
+    ? t.raw.execution
+    : [{ device: t.raw.platform, type: t.raw.compute_type, gpus: [] }];
   const withGPU = rows.some((row) => row.type === 'GPU');
+  const columns = ['Device', 'Type', ...(withGPU ? ['GPUs'] : []), 'Budget / Cost'];
+  const header = columns.map((label) => `<span role="columnheader">${label}</span>`).join('');
   const format = (card) =>
     [card.model, card.count == null ? '—' : fmt(card.count)].filter(Boolean).join(' × ');
-  return `<div class="execution" role="table" aria-label="Compute resources">
-  <div class="device-line" role="row"><span role="columnheader">Device</span><span role="columnheader">Type</span>${withGPU ? '<span role="columnheader">GPUs</span>' : ''}</div>
-  ${rows
-    .map(
-      (row) => `<div class="device-line" role="row"><b role="cell">${esc(deviceLabel(row.device))}</b>
-   <b role="cell">${esc(row.type || '—')}</b>${withGPU ? `<b role="cell">${row.gpus.map((g) => esc(format(g))).join('<br>')}</b>` : ''}</div>`,
-    )
-    .join('')}
+  const devices = rows.map((row) => {
+    const cards = (row.gpus || []).map((g) => esc(format(g))).join('<br>');
+    return `<div class="device-line" role="row">
+      <b role="cell" data-label="Device">${esc(deviceLabel(row.device))}</b>
+      <b role="cell" data-label="Type">${esc(row.type || '—')}</b>
+      ${withGPU ? `<b role="cell" data-label="GPUs">${cards || '—'}</b>` : ''}
+      ${executionCost(rows.length === 1 ? { ...t.raw, ...row } : row, row.finished ?? complete)}
+    </div>`;
+  });
+  return `<div class="execution${withGPU ? ' with-gpu' : ''}" role="table" aria-label="Compute resources">
+  <div class="device-line device-head" role="row">${header}</div>
+  ${devices.join('')}
+  ${rows.length > 1 ? `<div class="device-line device-total" role="row">
+    <span role="rowheader" aria-colspan="${columns.length - 1}">Total</span>${executionCost(t.raw, complete)}
+  </div>` : ''}
  </div>`;
 }

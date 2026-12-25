@@ -24,6 +24,7 @@ from .records import (
     archive_project,
     atomic,
     edit,
+    include_accounting,
     project_by_id,
     project_folder,
     read,
@@ -131,13 +132,7 @@ def snapshot(view=None):
         v.pop("port", None)  # Older SSH caches included connection metadata.
         if h == "bjmu":
             v.update(bjmu.login_snapshot(display["cluster"], BOOT))
-            accounting = v.pop("accounting", {})
-            for task in rows:
-                if task.get("slurm") and task["status"] == "done" and not task.get("started"):
-                    entry = accounting.get(task["ref"], {})
-                    if entry.get("created") == task["created"] and entry.get("started"):
-                        for name in ("started", "ended", "elapsed_s"):
-                            task[name] = entry[name]
+            include_accounting(rows, v.pop("accounting", {}))
             for part in v.get("partitions", []):
                 if part.get("name") == "未分区":
                     part["name"] = "__unassigned__"

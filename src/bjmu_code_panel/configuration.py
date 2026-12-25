@@ -2,6 +2,7 @@
 
 import ipaddress
 import json
+import math
 import re
 import threading
 
@@ -85,6 +86,23 @@ def description(item, where):
     }
 
 
+def hourly_rate(value, where):
+    if type(value) not in (float, int) or value < 0 or not math.isfinite(value):
+        raise ValueError(f"{where} must be a nonnegative hourly rate in CNY")
+    return value
+
+
+def priced_label(item, where):
+    label = description(item, where)
+    if "hourlyRate" in item:
+        label["hourlyRate"] = hourly_rate(item["hourlyRate"], where + ".hourlyRate")
+    if "billingUnit" in item:
+        if item["billingUnit"] not in ("host", "cpu", "gpu"):
+            raise ValueError(f"{where}.billingUnit must be host, cpu or gpu")
+        label["billingUnit"] = item["billingUnit"]
+    return label
+
+
 def servers(doc):
     routes, labels = {}, {}
     seen = {"bjmu", "local", "ssh"}
@@ -96,7 +114,9 @@ def servers(doc):
         ):
             raise ValueError("Invalid, duplicate, or reserved server ID")
         seen.add(host.lower())
-        mapping(item, host, ("name", "note", "address", "user", "port"))
+        mapping(
+            item, host, ("name", "note", "address", "user", "port", "hourlyRate", "billingUnit")
+        )
         for field in ("address", "user", "port"):
             if field not in item:
                 raise ValueError(f"Missing ssh.servers.{host}.{field}")
@@ -110,7 +130,7 @@ def servers(doc):
         except ValueError as e:
             raise ValueError(f"{host}.address must be an IP address or hostname") from e
         routes[host] = dict(address=target, user=user, port=port)
-        labels[host] = description(item, host)
+        labels[host] = priced_label(item, host)
     return routes, labels
 
 
@@ -127,7 +147,7 @@ def overrides(group, entries):
         if not key or len(key) > 100:
             raise ValueError("Invalid ID in bjmu." + group)
         path = f"bjmu.{group}.{key}"
-        labels[key] = description(mapping(item, path, keys), path)
+        labels[key] = priced_label(mapping(item, path, (*keys, "hourlyRate", "billingUnit")), path)
         if "gpuModel" in item:
             labels[key]["gpuModel"] = text(item["gpuModel"], path + ".gpuModel")
     return labels
@@ -164,6 +184,7 @@ def cluster_settings(doc):
         raise ValueError("quotaWarningPercent must be above 0 and at most 100")
     return dict(
         loginNodes=logins,
+        loginHourlyRate=hourly_rate(doc.get("loginHourlyRate", 0), "bjmu.loginHourlyRate"),
         lustreMounts=mounts,
         quotaWarningPercent=limit,
         loginScanSeconds=seconds(doc.get("loginScanSeconds", 300), "bjmu.loginScanSeconds", 30),
@@ -195,6 +216,7 @@ def validate(doc):
         "bjmu": (
             "enabled",
             "loginNodes",
+            "loginHourlyRate",
             "loginScanSeconds",
             "lustreMounts",
             "quotaWarningPercent",

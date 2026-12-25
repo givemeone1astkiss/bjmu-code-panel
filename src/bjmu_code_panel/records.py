@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 
-from . import project_log
+from . import billing, project_log
 from .configuration import CONFIG, FILES, platform_enabled
 from .panel_paths import DATA, component, key, log_paths, record_path
 
@@ -188,6 +188,28 @@ def all_tasks(project=None, *, display=None):
     return sorted(
         data, key=lambda t: (t["status"] in FINAL, t["status"] != "running", -t["created"])
     )
+
+
+def include_accounting(tasks, accounting=None):
+    """Enrich read-only results from the same local Slurm cache as Worktop."""
+    for task in tasks:
+        if not task.get("slurm") or task["status"] not in FINAL:
+            continue
+        if accounting is None:
+            try:
+                accounting = read(RES / "bjmu.json", {}).get("accounting", {})
+            except (OSError, ValueError):
+                return
+        entry = accounting.get(task["ref"], {})
+        if entry.get("created") != task["created"] or not entry.get("started"):
+            continue
+        if not task.get("started"):
+            for field in ("started", "ended", "elapsed_s"):
+                task[field] = entry[field]
+        if task.get("cost_cny") is None:
+            for field in ("partition", "node", "cpu_count", "gpu_count", "billed_seconds"):
+                if field in entry:
+                    task[field] = entry[field]
 
 
 def clean(x, n=240):
@@ -396,6 +418,26 @@ def review_eta(t, patch, actor, now):
         t["eta_checked_at"] = now
 
 
+def review_runtime(t, prev, patch, actor, now):
+    """Keep the total forecast independent of queue time and refresh cadence."""
+    if "estimated_s" in patch:
+        if not t["estimated_s"] or t["estimated_s"] >= 253402214400 - now:
+            raise ValueError("Estimated duration must be positive and within the supported range")
+        if t["status"] == "running":
+            finish = now + t["estimated_s"] - t["elapsed_s"]
+            patch = dict(patch, eta_at=finish if finish > now else None)
+    elif "estimated_s" not in t:
+        t["estimated_s"] = billing.estimate(prev)
+    review_eta(t, patch, actor, now)
+    if "estimated_s" not in patch and t["status"] == "running":
+        if "eta_at" in patch and patch["eta_at"] is None:
+            t["estimated_s"] = None
+        elif t.get("eta_at") and (
+            t["eta_at"] != prev.get("eta_at") or t["started"] != prev.get("started")
+        ):
+            t["estimated_s"] = round(t["elapsed_s"] + t["eta_at"] - now, 3)
+
+
 def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
     with writing():
         path = taskpath(uid)
@@ -459,11 +501,11 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
                 t[k] = x
             elif k == "pid_scope" and x == "wsl":
                 t[k] = x
-            elif k in ("gpu_model", "partition"):
-                t[k] = clean(x, 100)
-            elif k in ("gpu_count", "gpu_requested", "gpu_observed"):
+            elif k in ("gpu_model", "partition", "node"):
+                t[k] = clean(x, 4096 if k == "node" else 100)
+            elif k in ("gpu_count", "gpu_requested", "gpu_observed", "cpu_count", "cpu_requested"):
                 if x is not None and (type(x) is not int or x < 0):
-                    raise ValueError("GPU count must be a nonnegative integer")
+                    raise ValueError("Resource count must be a nonnegative integer")
                 t[k] = x
             elif k in (
                 "name",
@@ -485,6 +527,8 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
                 "total",
                 "rate_per_s",
                 "elapsed_s",
+                "estimated_s",
+                "billed_seconds",
                 "exit_code",
                 "pid",
                 "heartbeat_s",
@@ -512,6 +556,12 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
                 raise ValueError("Omit GPU fields for CPU tasks")
             t["gpu_count"] = 0
             t.pop("gpu_model", None)
+        if t["status"] == "queued" and actor == "Agent":
+            for resource in ("gpu", "cpu"):
+                count = resource + "_count"
+                if patch.get(count):
+                    t[resource + "_requested"] = t[count]
+                    t[count] = 0
         if create and actor == "Agent" and not t["description"]:
             raise ValueError(
                 "Provide --description with the purpose and expected result of this task"
@@ -542,11 +592,21 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
                 t["status"] == "queued" or not 0 < t["started"] <= now
             ):
                 raise ValueError("Actual start must be a past time for a task that has started")
+            if patch.get("ended") is not None and (
+                t["status"] not in FINAL
+                or not 0 < t["ended"] <= now
+                or (t["started"] and t["ended"] < t["started"])
+            ):
+                raise ValueError("Actual finish must be after the start and no later than now")
             if t["status"] == "queued" and t.get("slurm_state") != "SUSPENDED":
                 t["started"] = None
                 t["started_source"] = None
                 t["elapsed_s"] = 0
-            elif "elapsed_s" not in patch and patch.get("started") is not None:
+            elif (
+                "elapsed_s" not in patch
+                and t["started"]
+                and (patch.get("started") is not None or patch.get("ended") is not None)
+            ):
                 t["elapsed_s"] = round((t.get("ended") or now) - t["started"], 3)
             elif "elapsed_s" not in patch and not create and prev["status"] == "running":
                 t["elapsed_s"] = round(t["elapsed_s"] + max(0, now - prev["elapsed_at"]), 3)
@@ -575,7 +635,9 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
                 t["progress_at"] = now
             if "rate_per_s" in patch:
                 t["progress_at"] = now
-            review_eta(t, patch, actor, now)
+            review_runtime(t, prev, patch, actor, now)
+            if create or prev["status"] not in FINAL:
+                billing.price(t, FILES.current[1], t["status"] in FINAL)
         t["revision"] += 1
         track = (
             "name",
@@ -598,6 +660,13 @@ def edit(uid, patch, actor="Agent", create=False, expected=None, silent=False):
             "gpu_count",
             "gpu_requested",
             "gpu_observed",
+            "cpu_count",
+            "cpu_requested",
+            "node",
+            "estimated_s",
+            "billed_seconds",
+            "budget_cny",
+            "cost_cny",
             "compute_type",
             "gpu_model",
             "partition",

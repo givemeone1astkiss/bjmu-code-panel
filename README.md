@@ -110,6 +110,7 @@ bhc ssh -N 1
         "address": "gpu.example.org",
         "port": 22,
         "user": "researcher",
+        "hourlyRate": 0,
         "note": "Training"
       }
     }
@@ -171,12 +172,21 @@ python panel.py agent show TASK_ID --project "GraphFold"
 以下示例会**写入本地档案**。仅在作业已提交、确认尚未登记后运行，用实际 Slurm 作业号替换 `JOB_ID`。
 
 ```powershell
-python panel.py agent register --project "GraphFold" --name "Train graph encoder" --description "Train the encoder and save the best validation checkpoint." --platform bjmu --slurm --ref JOB_ID --status queued
+python panel.py agent register --project "GraphFold" --name "Train graph encoder" --description "Train the encoder and save the best validation checkpoint." --platform bjmu --slurm --ref JOB_ID --status queued --partition gpu_l48 --gpus 2 --estimated-hours 1.5
 ```
 
 `register` 关联已有作业，`run` 会启动新命令并登记。已登记的 Slurm 作业随采样同步状态。Worktop 依据实际开始时间和预计完成时间估算进度。没有可靠估时的任务显示 `—`。
 
 跨会话跟踪时，向 Agent 提供 [Coding Panel Skill](agent-skill/coding-panel/SKILL.md) 和同一份仓库的绝对路径。Skill 说明如何查重、核实开始时间、更新 ETA，以及何时把结论写入项目日志。它不会定时唤醒 Agent。
+
+### 预算和支出
+
+详情的 **Budget / Cost** 在任务结束前显示预算，结束后显示按实际用量估算的支出。上例申请 2 张卡，预计运行 1.5 小时，按每卡时 2.90 元计算，预算为 8.70 元。排队时间不计费。
+
+- 提交或调整总耗时用 `--estimated-hours` 或 `--estimated-s`。运行期间更新 `--eta` 或 `--remaining-s`，预算按已运行时间加预计剩余时间自动重算。Agent 无需填写金额。
+- 在 `config.json` 的 `bjmu.partitions` 维护分区单价 `hourlyRate`，`bjmu.nodes` 以真实节点名覆盖。默认采用 [BJMU 校内计费标准](https://ai4dd.bjmu.edu.cn/account-and-policy/billing-policy.html)。GPU 按卡时，CPU 按核时，GPU 作业附带的 CPU 不另计。`debug` 和登录节点默认免费。
+- SSH 在 `ssh.servers` 的对应主机内设置 `hourlyRate`，默认 0 元。`billingUnit` 可选 `host`（默认，整机时）、`gpu`（卡时）或 `cpu`（核时）。按卡或核计费时分别填写 `--gpus` 或 `--cpus` 的总量。
+- Slurm 优先使用实际分配量和记账秒数。手动结算时用 `--started` 和 `--ended` 提供已核实的起止时间。`agent show` 返回 `budget_cny` 与 `cost_cny`。计费依据不足时显示 `—`，最终账单以平台为准。
 
 ### 查看项目日志
 

@@ -40,7 +40,8 @@ python -B $panel start
 | 项目与名称 | `--project` 用实际项目名。`--name` 用简短英文任务名，省略项目前缀。 |
 | 任务说明 | Agent 主动填写 `--description`。用一两句英文说明目标、处理范围和预期产物。 |
 | 设备与身份 | Laptop 用 `local` 和 WSL 主进程 PID。SSH 用 `ssh.servers` 的具体主机键和远端主进程 PID。SSH 上尚未启动的队列任务用 `--ref` 保存真实队列标识，开工后在原记录注明实际 PID。BJMU HPC 的 Slurm 作业用 `bjmu`、`--slurm` 和 `--ref 作业号`。 |
-| 计算资源 | CPU 只填 `--type CPU`。GPU 填 `--type GPU`、`--gpu-model`、`--gpus`。型号和卡数以实际分配为准。挂载 PID 或 Slurm 作业时若尚未核实，先省略未知项，确认后补齐。 |
+| 计算资源 | CPU 填 `--type CPU`，按核计费时填 `--cpus`。GPU 填 `--type GPU`、`--gpu-model`、`--gpus`。排队时给申请总量，运行后核实实际分配总量。Slurm 填 `--partition`，直接在登录节点运行用 `--node loginXX`。未知项核实后补齐。 |
+| 预算 | 提交时主动估计不含排队的总运行时间，填 `--estimated-hours`（可用小数）或 `--estimated-s`。依据不足时先登记，说明缺失依据与下次复核安排，不把时限当成估计。用 `show` 回读 `budget_cny`，由 Panel 按配置计算，Agent 不手算、不填金额。 |
 | 状态与位置 | 排队填 `queued`，已运行填 `running`。记录程序日志和输出所在的设备与路径。申请卡数不等于实际占用，排队时间不计入计算用时。 |
 
 下列示例中的项目、编号、时间、路径和指标均为示意。将 `ATD_ISO`、`ETA_ISO` 替换为已核实的实际开始时间和预计完成时间，使用带时区的 ISO 8601 格式。默认启用 Laptop 和 BJMU HPC。仅在用户配置了 SSH 主机时才使用 SSH 示例，将 `SSH_ID` 替换为 `ssh.servers` 中对应的键。WSL 和 SSH 挂载前核对进程启动时间、工作目录及输出，避免把共享账号下的其他任务挂进来。Slurm 提交后直接记录返回的作业号，同一编号复用 `slurm-作业号`。
@@ -48,7 +49,7 @@ python -B $panel start
 ```powershell
 python -B $panel agent register --project "Study" --name "Preprocess full dataset" --description "Tokenize the full corpus and save all shards." --platform local --type CPU --watch-pid 12345 --status running --started ATD_ISO --remaining-s 1800 --note "WSL /runs/prep/train.log and /runs/prep/shards/. Start verified, ETA from recent throughput."
 python -B $panel agent register --project "Study" --name "Train baseline" --description "Train for 20 epochs and save validation checkpoints." --platform SSH_ID --type GPU --gpu-model A100 --gpus 2 --watch-pid 23456 --status running --started ATD_ISO --eta ETA_ISO --note "SSH_ID /runs/base/train.log and /runs/base/checkpoints/. Start verified, ETA from a comparable run."
-python -B $panel agent register --project "Study" --name "Evaluate all folds" --description "Evaluate all folds and export per-sample scores." --platform bjmu --slurm --ref 34567 --status queued --etd unknown --note "BJMU HPC /lustre1/study/eval/ | Queue checked, dependency pending. Recheck at next poll."
+python -B $panel agent register --project "Study" --name "Evaluate all folds" --description "Evaluate all folds and export per-sample scores." --platform bjmu --slurm --ref 34567 --status queued --partition gpu_l48 --type GPU --gpu-model L40S --gpus 2 --estimated-hours 1.5 --etd unknown --note "BJMU HPC /lustre1/study/eval/ | Queue checked, dependency pending. Recheck at next poll."
 ```
 
 本地长程命令也可由 Agent 选择用 `run` 包装启动，避免再用 PID 重复挂载。后台运行在 `--` 前加 `--detach`，让程序自行保存输出。多台机器合作时每次独立运行各有档案，需要合并展示再用 `report`。修改汇报复用同一汇报 ID，`ungroup` 保留成员。
@@ -123,6 +124,8 @@ Project Log 只展示 Agent 产生的上述三类记录。项目归档与恢复�
 
 先对齐时区和运行身份。信息冲突时查第二项证据，按实际任务核定。无法核实 ATD 时写明待核实原因、换用其他来源并及时复查，不编造时间。每次用 `--note` 记录关键依据、结果和下一次检查时机，随后用 `show TASK_ID --project "Study"` 回读状态及 `etd_at`、`started`、`eta_at`。若期间状态变化，按最新状态续记，禁止重复建档。
 
+排队中预计耗时变化时，用 `update TASK_ID --estimated-hours 2` 这种形式更新总耗时。开工后每次复核用 `--eta` 或 `--remaining-s`，Panel 以已运行时间加预计剩余时间重算预算。总耗时、ETA、剩余时间三选一。计费信息缺失时先核对分区、节点、资源总量和时间，未知金额不能当作免费。
+
 下列命令演示同一任务从排队到开工。按实际状态选择，替换任务 ID 和时间占位符。所有时间都用带时区的 ISO 8601 格式。
 
 ```powershell
@@ -145,12 +148,12 @@ python -B $panel agent show TASK_ID --project "Study"
 
 1. 检查退出码或 Slurm 终态，再核对产物数量、完整性和关键指标。进程消失、作业离队或连接断开时先查证，无法确认就保留待核实状态。
 2. 手动管理的任务验收通过才标记 `done`。确认失败用 `failed` 并写明原因，确认取消用 `cancelled`。已登记的 Slurm 任务由调度器同步状态。调度器或包装器已写入终态时用 `--note` 追加验收结果，明确任何缺失产物。
-3. 用 `show` 复核最终记录。提炼有决策价值的结果写入 Project，在对话中简报结果、产物路径和遗留问题。保留档案和日志，不自行归档、删除或重提。
+3. 手动结束任务时用 `--ended` 写入已核实的实际结束时间。用 `show` 复核最终记录和 `cost_cny`。Slurm 优先按实际分配和记账时长结算，附带 CPU 不另计费。提炼有决策价值的结果写入 Project，在对话中简报结果、产物路径和遗留问题。保留档案和日志，不自行归档、删除或重提。
 4. 验收时检查产物是否值得跨项目复用。符合下方 Assets 存档条件的，由 Agent 主动提议。确认任务结束和确认资产存档是两项独立决定。
 
 ```powershell
 # 手动管理的任务验收通过后
-python -B $panel agent update TASK_ID --status done --note "All 20 checkpoints and validation metrics verified."
+python -B $panel agent update TASK_ID --status done --ended ATA_ISO --note "All 20 checkpoints and validation metrics verified."
 # 已有终态时只补验收备注
 python -B $panel agent update TASK_ID --note "All 20 checkpoints readable. Validation loss 0.210 at epoch 18 and 0.226 at epoch 20."
 # 有额外分析结论时补记 result

@@ -1,5 +1,6 @@
 """Isolated acceptance tests. No WSL, remote login or existing config is required."""
 
+import datetime as dt
 import json
 import os
 import socket
@@ -258,6 +259,160 @@ configure('disabled')
         self.agent("asset-add", "--id", "corpus", "--platform", "Lab", "--path", "/cache")
         cfg = json.loads((self.home / "config.json").read_text(encoding="utf8"))
         self.assertIn("bjmu", cfg["assets"]["datasets"]["corpus"]["locations"])
+
+    def test_runtime_forecast_and_slurm_cost(self):
+        self.cli("init")
+        job = self.agent(
+            "register",
+            "--name",
+            "Batch",
+            "--description",
+            "Measure a run.",
+            "--platform",
+            "bjmu",
+            "--slurm",
+            "--ref",
+            "42",
+            "--status",
+            "queued",
+            "--partition",
+            "gpu_h100",
+            "--gpus",
+            "4",
+            "--estimated-hours",
+            "2",
+        )
+        self.assertEqual((job["gpu_requested"], job["gpu_count"]), (4, 0))
+        self.assertEqual((job["budget_cny"], job["cost_cny"]), (96, None))
+        uid = job["id"]
+        revised = self.agent("update", uid, "--estimated-s", "5400")
+        self.assertEqual(revised["budget_cny"], 72)
+        self.assertIsNone(revised["eta_at"])
+        self.cli("agent", "update", uid, "--estimated-hours", "-1", success=False)
+        self.cli("agent", "update", uid, "--budget", "100", success=False)
+        self.invoke(
+            "-c",
+            """
+from unittest.mock import patch
+from bjmu_code_panel import records, server, collect
+uid = "slurm-42"
+def read():
+    return records.read(records.taskpath(uid))
+def sample(state, **kw):
+    row=dict(state=state,part='gpu_h100',reason='',request='gpu:4',**kw)
+    collect.reconcile_jobs({"42":row},{"42":read()})
+    return read()
+now = int(read()['created']) + 86400
+with patch('time.time',return_value=now):
+    run=sample("RUNNING",elapsed=1800,start=now-1800,gpu_count=2,cpu_count=64)
+    assert run['budget_cny']==36
+    run=records.edit(uid,dict(eta_at=now+1800))
+    assert run["estimated_s"]==3600 and run["budget_cny"]==24
+    run=records.edit(uid,dict(estimated_s=7200))
+    assert run["eta_at"]==now+5400 and run["budget_cny"]==48
+    run=records.edit(uid,dict(started=now-900,eta_at=now+1800))
+    assert run['budget_cny']==18
+    done=sample("COMPLETED",elapsed=1800,start=now-1800,end=now,gpu_count=2,cpu_count=64)
+    assert done["elapsed_s"]==900 and done["billed_seconds"]==1800
+    assert done["budget_cny"]==18 and done["cost_cny"]==12
+    row=server.snapshot('overview')['tasks'][0]['execution'][0]
+    assert row['finished'] and row['cost_cny']==12
+""",
+        )
+        (self.home / "config.json").write_text(
+            '{"bjmu":{"partitions":{"gpu_h100":{"hourlyRate":6}}}}', encoding="utf8"
+        )
+        self.assertEqual(self.agent("show", uid)["cost_cny"], 12)
+        self.assertEqual(self.agent("list")[0]["budget_cny"], 18)
+
+    def test_billing_overrides_unknown_and_free_resources(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+import copy
+from bjmu_code_panel import billing, configuration, reporting
+display=copy.deepcopy(configuration.FILES.current[1])
+def calc(**fields):
+    t=dict(platform="bjmu",status="done",estimated_s=7200,billed_seconds=900) | fields
+    billing.price(t,display,t["status"]=="done")
+    return t["budget_cny"],t["cost_cny"]
+for part in ('cn-short','cn-long'):
+    assert calc(partition=part,cpu_count=16)==(3.2,0.4)
+assert calc(partition='fat2way',cpu_count=32)==(10.24,1.28)
+assert calc(partition='debug')==calc(node='login03')==calc(platform='local')==(0,0)
+assert calc(ref='login03-1234')==(0,0)
+assert calc(partition='gpu_l40',gpu_requested=2)==(11.6,None)
+assert calc(partition='gpu_l40',gpu_count=2,estimated_s=None)==(None,1.45)
+assert calc(partition='gpu_l40',billed_seconds=0)==(None,0)
+assert calc(partition='unknown',cpu_count=32)==(None,None)
+display['nodes']={'n1':dict(hourlyRate=5),'n2':dict(hourlyRate=0)}
+assert calc(partition='gpu_a800',gpu_count=2,node='n1')==(20,2.5)
+assert calc(partition='gpu_a800',gpu_count=2,node='n2')==(0,0)
+assert calc(partition='gpu_a800',gpu_count=2,node='n1,n2')==(None,None)
+display['servers']={'Box':{}, 'Rent':dict(hourlyRate=2),'Pool':dict(hourlyRate=2,billingUnit='gpu')}
+assert calc(platform='Box')==(0,0)
+assert calc(platform='Rent',gpu_count=8)==(4,0.5)
+assert calc(platform='Pool',gpu_count=8)==(32,4)
+for bad in (-1,True,"12",float('nan'),float('inf')):
+    try:
+        configuration.validate(dict(bjmu=dict(nodes=dict(n1=dict(hourlyRate=bad)))))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(bad)
+a=dict(id='a',status='done',platform='bjmu',partition='cn-long',compute_type='CPU',
+    cpu_count=10,billed_seconds=1800,estimated_s=3600)
+b=dict(a,id='b',status='running',estimated_s=7200)
+reporting.prepare_reports([a,b],[],display)
+row,=reporting.hardware([a,b],reporting.device_index([],display))
+assert row['budget_cny']==3 and row['cost_cny'] is None and not row['finished']
+""",
+        )
+
+    def test_ssh_runtime_and_verified_finish(self):
+        self.cli("init")
+        now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        (self.home / "config.json").write_text(
+            json.dumps(
+                dict(
+                    ssh=dict(
+                        servers=dict(
+                            Lab=dict(address="lab.invalid", user="example", port=22, hourlyRate=12)
+                        )
+                    )
+                )
+            ),
+            encoding="utf8",
+        )
+        task = self.agent(
+            "register",
+            "--platform",
+            "Lab",
+            "--name",
+            "Test",
+            "--description",
+            "Test",
+            "--type",
+            "CPU",
+            "--started",
+            (now - dt.timedelta(hours=1)).isoformat(),
+            "--eta",
+            (now + dt.timedelta(hours=1)).isoformat(),
+        )
+        uid = task["id"]
+        new = self.agent("heartbeat", uid, "--remaining-s", "900")
+        self.assertAlmostEqual(new["estimated_s"], new["eta_at"] - new["started"], delta=0.01)
+        self.assertAlmostEqual(new["budget_cny"], new["estimated_s"] / 300, places=3)
+        done = self.agent(
+            "update",
+            uid,
+            "--status",
+            "done",
+            "--ended",
+            (now - dt.timedelta(minutes=30)).isoformat(),
+        )
+        self.assertEqual(done["cost_cny"], 6)
 
     def test_slurm_updates_require_registration(self):
         self.cli("init")
@@ -581,7 +736,7 @@ class Channel:
     def sample(self, active, history):
         self.history=history
         assert not active
-        return {'jobs':{'12':dict(state='COMPLETED',start=now-200,end=now-10,elapsed=190)}}
+        return {'jobs':{'12':dict(state='COMPLETED',start=now-200,end=now-10,elapsed=190,part='gpu_l48',gpu_count=2)}}
 c=Channel()
 _,times=collect.accounting_times([task],{},c,{})
 assert c.history==['12']
@@ -591,9 +746,11 @@ assert c.history==[]
 records.atomic(records.RES/'bjmu.json',data)
 row=server.snapshot()['tasks'][0]
 assert (row['started'],row['ended'],row['elapsed_s'])==(now-200,now-10,190)
+assert row['cost_cny']==0.3061 and row['budget_cny'] is None
 assert records.read(records.taskpath('late'))==task
 """,
         )
+        self.assertEqual(self.agent("show", "late")["cost_cny"], 0.3061)
 
     def test_progress_and_document_lifecycle(self):
         t = self.agent(

@@ -5,6 +5,7 @@ import json
 import re
 import time
 
+from . import billing
 from .configuration import FILES, platform_enabled
 from .records import (
     DATA,
@@ -166,6 +167,7 @@ def device_index(resources, display):
 def hardware(tasks, index):
     matches, host_models, fallback = index
     groups = {}
+    members = {}
     counted = set()
     live = any(t["status"] not in FINAL for t in tasks)
     for t in tasks:
@@ -177,6 +179,7 @@ def hardware(tasks, index):
         gpu = bool(t.get("gpu_requested") or hits or count or t.get("gpu_model"))
         kind = "GPU" if gpu else t.get("compute_type") or ("CPU" if count == 0 else None)
         row = groups.setdefault((host, kind), {})
+        members.setdefault((host, kind), []).append(t)
         if kind != "GPU":
             continue
         partition = t.get("partition") or t.get("detail", "").split(" · ")[0]
@@ -201,7 +204,13 @@ def hardware(tasks, index):
         else:
             row[model] = row.get(model, 0) + count
     return [
-        dict(device=h, type=kind, gpus=[dict(model=m, count=c) for m, c in cards.items()])
+        dict(
+            device=h,
+            type=kind,
+            finished=all(t["status"] in FINAL for t in members[h, kind]),
+            gpus=[dict(model=m, count=c) for m, c in cards.items()],
+            **billing.totals(members[h, kind]),
+        )
         for (h, kind), cards in groups.items()
     ]
 
@@ -210,12 +219,19 @@ def prepare_reports(tasks, resources, display, archived_projects=()):
     index = device_index(resources, display)
     by_id = {t["id"]: t for t in tasks}
     for t in tasks:
+        billing.price(t, display, t["status"] in FINAL)
         t["execution"] = hardware([t], index)
     result = []
     for r in reports().values():
         members = [by_id[i] for i in visible_members(r, by_id, archived_projects)]
         if len(members) >= 2:
             result.append(
-                dict(r, members=[t["id"] for t in members], execution=hardware(members, index))
+                dict(
+                    r,
+                    members=[t["id"] for t in members],
+                    execution=hardware(members, index),
+                    finished=all(t["status"] in FINAL for t in members),
+                    **billing.totals(members),
+                )
             )
     return result
