@@ -55,7 +55,7 @@
   font-weight: 500;
   color: var(--ink);
 }
-/* Shared row tracks keep each user, task and duration together even when labels wrap. */
+/* Shared row tracks keep each user, task and duration aligned when a username wraps. */
 .hardware .run-grid {
   display: grid;
   grid-column: span 3;
@@ -77,6 +77,11 @@
 .run-grid > [role='cell'] > span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.run-grid > :is(.gpu-task, .node-task) > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .run-time {
   font-variant-numeric: tabular-nums;
