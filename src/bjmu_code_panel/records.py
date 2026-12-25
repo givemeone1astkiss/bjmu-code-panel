@@ -319,6 +319,16 @@ def project_note(project, note, kind="result", task=None, title=None):
             event["title"] = clean(title, 100)
             if not event["title"]:
                 raise ValueError("Enter a nonempty project log title")
+            if (
+                kind in ("result", "summary")
+                and not task
+                and project_log.summary_title(event["title"])
+            ):
+                event.pop("title")
+                event["type"] = "summary"
+        elif kind == "result" and not task:
+            # Suppress the legacy implicit summary heading for a new result.
+            event["title"] = ""
         if task is not None:
             record = read_task(task_files(project, task) / "task.json", project)
             if not record or not platform_enabled(record["platform"], FILES.current[1]):
@@ -329,7 +339,8 @@ def project_note(project, note, kind="result", task=None, title=None):
                 status=record["status"],
                 platform=record["platform"],
             )
-        return project_entry(project, event)
+        doc = project_entry(project, event)
+        return dict(doc, log_type=event["type"])
 
 
 def project_paths(project=None):

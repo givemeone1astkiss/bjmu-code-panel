@@ -264,12 +264,14 @@ button.project-pick:hover,
 .journal-filters {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 4px;
 }
 .journal-filters .tab {
+  min-width: max-content;
   min-height: 42px;
-  padding: 10px 4px;
+  padding: 10px 6px;
   font-size: 13px;
 }
 .journal-empty {
@@ -295,6 +297,9 @@ button.project-pick:hover,
 }
 .journal-type.result::before {
   background: var(--ok-dot);
+}
+.journal-type.summary::before {
+  background: var(--color-coral);
 }
 .journal-event {
   padding: 16px 0;
@@ -397,13 +402,27 @@ button.project-pick:hover,
   }
   .journal-filters .tab {
     font-size: 12px;
-    padding-inline: 2px;
+    padding-inline: 5px;
   }
   #projectLog {
     padding: 0 20px 24px;
   }
   .project-sidebar .sheet {
     padding: 20px;
+  }
+}
+@media (max-width: 360px) {
+  .pane-head:has(.journal-filters) {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .journal-filters {
+    gap: 2px;
+  }
+}
+@media (max-width: 310px) {
+  .journal-filters .tab {
+    padding-inline: 2px;
   }
 }
 

@@ -46,19 +46,22 @@ function renderProjects() {
   replacePreserving('archivedProjects', `<h2>Archived Projects</h2>
     <div class="project-rows">${saved.join('') || '<span class="archive-empty muted">No archived projects</span>'}</div>`);
 }
-const journalTitles = { new: 'Task launch', check: 'Progress check', result: 'Project summary' };
+const journalTitles = { new: 'Task launch', check: 'Progress check' };
 function journalTask(e, project) {
+  if (e.type === 'summary') return '';
   const task = e.task && getTask(e.task);
-  const name = esc(e.title || (e.task
+  const label = e.title || (e.task
     ? taskName(e.task, e.name || task?.name || e.task, project.name)
-    : journalTitles[e.type]));
+    : journalTitles[e.type]);
+  if (!label) return '';
+  const name = esc(label);
   const title = canViewTask(task)
     ? `<button class="textbtn" data-action="details" data-key="${esc(e.task)}">${name}</button>`
     : `<span>${name}</span>`;
   const status = e.task && e.status ? stateTag(e.status, null, e.changes?.reason) : '';
   return `<div class="journal-task">${title}${status}</div>`;
 }
-const logTypes = { all: 'All', new: 'New', check: 'Check', result: 'Result' };
+const logTypes = { all: 'All', new: 'New', check: 'Check', result: 'Result', summary: 'Summary' };
 function logFilters(filter = 'all') {
   return Object.entries(logTypes).map(([type, label]) =>
     `<button type="button" class="tab${filter === type ? ' on' : ''}" data-action="logType" data-key="${type}" aria-pressed="${filter === type}" aria-controls="journalEntries">${label}</button>`,

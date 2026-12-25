@@ -99,7 +99,7 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 | --- | --- |
 | 程序日志 | 运行时保存标准输出、错误和关键指标。大文件留在计算设备，档案只记路径、必要证据和检查点。 |
 | Task 日志 | 用 `update` 记录本次检查的状态、阶段、实测进度、异常、采取的措施和输出位置。确认仍在运行且阶段无变化时可用 `heartbeat` 更新心跳与估时。 |
-| Project Log | 按下表记录 `new`、`check`、`result`。已通过任务操作写入的内容不再重复抄录。 |
+| Project Log | 按下表记录 `new`、`check`、`result`、`summary`。已通过任务操作写入的内容不再重复抄录。 |
 
 ### Project Log 格式
 
@@ -107,13 +107,14 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 | --- | --- | --- |
 | `new` | `register` 或 `run` 首次挂载时自动生成一次。接管同一次运行不再新增。 | 在 `--description` 和 `--note` 中写清任务目标、范围、真实设备、预期产物与位置。 |
 | `check` | 排队或运行中实际检查后，使用 `update TASK_ID --note` 和核实过的状态、时间参数。 | 写明本次观察、证据、进展或异常、估时依据和下次检查安排。单纯的心跳和数值刷新不单列。 |
-| `result` | 结束时用 `update` 写终态和验收备注。若调度器已写终态，直接补 `--note`。阶段性成果或多任务对比可另写 `log --type result`。 | 写清已核实的输出、指标或失败原因、证据位置、适用范围和对后续工作的建议。区分已验证结论和待验证项。 |
+| `result` | 单次任务结束时用 `update` 写终态和验收备注。若调度器已写终态，直接补 `--note`。 | 写清本次任务已核实的产物、指标或失败原因，注明证据位置。 |
+| `summary` | 用 `log --type summary` 记录项目阶段总结、跨任务比较或影响后续决策的新结论。仅在有新增信息时写入。 | 直接写正文，概括主要结论、涉及的任务 ID、证据、局限和下一步。省略 `--title` 和 `--task`，正文不加 `Project Summary` 前缀。 |
 
-需单独补记时，显式选用 `new`、`check` 或 `result`。单任务用 `--task` 关联本项目已有记录，标题自动沿用任务名。独立项目记录或跨任务总结用 `--title` 写简短的英文主题，正文列出涉及的任务 ID 和新增结论。不要给同一段验收备注加上名称或作业号再重复写入。补记不会更新任务状态、心跳或估时。
+补记时显式指定 `--type`。单任务用 `--task` 关联本项目已有记录，标题自动沿用任务名。项目总结统一使用 `summary`，无需单独写标题。不要把任务验收备注再复制为项目总结。补记不会更新任务状态、心跳或估时。
 
 ```powershell
 python -B $panel agent log --project "Study" --type check --task TASK_ID --note "Verified the recovered checkpoint against the run log."
-python -B $panel agent log --project "Study" --type result --title "Validation across seeds" --note "Runs T1 and T2 both met the validation target."
+python -B $panel agent log --project "Study" --type summary --note "T1 and T2 met the validation target across both seeds. Use the smaller model for the next evaluation because it required less memory."
 ```
 
 Project Log 只展示 Agent 产生的上述三类记录。项目归档与恢复、界面操作、文档创建和自动采样不列入其中。不要为这些操作另写项目日志。

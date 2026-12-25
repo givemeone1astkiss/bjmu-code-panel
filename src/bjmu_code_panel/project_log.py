@@ -6,8 +6,12 @@ import re
 from collections import deque
 from functools import lru_cache
 
-TYPES = ("new", "check", "result")
+TYPES = ("new", "check", "result", "summary")
 PER_TYPE = 40
+
+
+def summary_title(title):
+    return isinstance(title, str) and " ".join(title.split()).casefold() == "project summary"
 
 
 def entry_type(event):
@@ -22,6 +26,14 @@ def entry_type(event):
         if "type" not in event and note.startswith("Document created · "):
             return None
         kind = event.get("type", "result")
+        # The old UI supplied "Project summary" when a standalone result
+        # omitted the title field. New untitled results use an explicit "".
+        if (
+            kind == "result"
+            and not event.get("task")
+            and ("title" not in event or summary_title(event["title"]))
+        ):
+            return "summary"
         return kind if kind in TYPES else None
     if action == "attach":
         # Moving a task between projects also emits attach, but keeps its revision.
@@ -74,10 +86,17 @@ def _select(events, visible):
         ):
             continue
         kind = entry_type(event)
-        if kind == "result" and _repeats_result(event, groups["result"]):
+        if (
+            kind in ("result", "summary")
+            and event.get("type") != "summary"
+            and _repeats_result(event, groups["result"])
+        ):
             continue
         if kind:
-            groups[kind].append((i, dict(event, type=kind)))
+            entry = dict(event, type=kind)
+            if kind == "summary" and summary_title(entry.get("title")):
+                entry.pop("title")
+            groups[kind].append((i, entry))
     return [entry for _, entry in sorted(item for group in groups.values() for item in group)]
 
 

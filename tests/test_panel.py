@@ -100,6 +100,58 @@ class PanelTests(unittest.TestCase):
         ]
         self.assertEqual([e["type"] for e in stored], [e["type"] for e in events])
 
+    def test_project_summary_has_its_own_type_without_a_heading(self):
+        self.cli("init")
+        base = ("log", "--project", "Study")
+        receipt = self.agent(*base, "--type", "SUMMARY", "--note", "Use the smaller model next.")
+        self.assertEqual(receipt["type"], "summary")
+        self.assertIsNone(receipt["task"])
+        old_style = self.agent(
+            *base, "--type", "result", "--title", "Project Summary", "--note", "Earlier runs agree."
+        )
+        self.assertEqual(old_style["type"], "summary")
+        self.agent(*base, "--type", "result", "--note", "Verified the output files.")
+        self.agent(
+            *base,
+            "--type",
+            "result",
+            "--title",
+            "Validation across seeds",
+            "--note",
+            "All runs passed.",
+        )
+        stored = [
+            json.loads(line)
+            for line in Path(receipt["log"]).read_text(encoding="utf8").splitlines()
+        ]
+        events = self.agent("projects")[0]["events"]
+        self.assertEqual([e["type"] for e in events], ["summary", "summary", "result", "result"])
+        self.assertEqual(stored, events)
+        self.assertTrue(all("title" not in e and "task" not in e for e in events[:2]))
+        self.assertEqual(events[-1]["title"], "Validation across seeds")
+        self.assertEqual(self.agent("list", "--project", "Study"), [])
+
+    def test_summary_legacy_headings_and_independent_history(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+from bjmu_code_panel import project_log
+def note(at, **extra):
+    return dict(at=at, actor="Agent", action="note", note="Observed.") | extra
+original=[note(1),note(2,type="result"),note(3,type="result",title=" Project SUMMARY "),
+          note(4,task="trial"),note(5,title="Validation"),note(6,type="check"),
+          note(7,type="summary",actor="Worktop")]
+view=project_log._select(original,None)
+assert [e["type"] for e in view]==["summary","summary","summary","result","result","check"]
+assert "title" not in view[2] and "title" in original[2] and "type" not in original[0]
+rows=[note(i,type="summary") for i in range(45)]+[note(i+45,task="t",type="result") for i in range(45)]
+view=project_log._select(rows,None)
+assert [e["type"] for e in view]==["summary"]*40+["result"]*40
+assert view[0]["at"]==5 and view[40]["at"]==50
+""",
+        )
+
     def test_log_keeps_the_linked_result_and_preserves_independent_notes(self):
         self.cli("init")
         self.invoke(
@@ -163,7 +215,7 @@ for i in range(50):
 log.write_text(''.join(json.dumps(e)+chr(10) for e in data)+'{', encoding='utf8')
 before=log.read_bytes()
 entries=tasks()
-assert [e['type'] for e in entries] == ['new','result','result'] + ['check']*40
+assert [e['type'] for e in entries] == ['new','result','summary'] + ['check']*40
 assert entries[3]['changes']['note']=='10' and entries[-1]['changes']['note']=='49'
 entries[-1]['changes']['note']='polluting cache'
 assert tasks()[-1]['changes']['note']=='49' and before==log.read_bytes()

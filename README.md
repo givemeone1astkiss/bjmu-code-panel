@@ -190,13 +190,13 @@ python panel.py agent register --project "GraphFold" --name "Train graph encoder
 
 ### 查看项目日志
 
-在 Worktop 点击项目旁的日志图标。**New** 显示首次挂载的任务，**Check** 显示 Agent 的检查记录，**Result** 显示结束验收和结果总结。**All** 合并显示每类最近 40 条。界面操作和自动采样留在原始记录中，不占用展示名额。
+在 Worktop 点击项目旁的日志图标。**New** 显示首次挂载的任务，**Check** 显示 Agent 的检查记录，**Result** 显示单次任务的验收结果，**Summary** 显示项目阶段总结和跨任务结论。**All** 合并显示每类最近 40 条。界面操作和自动采样留在原始记录中，不占用展示名额。
 
-首次登记和 Agent 的任务更新会自动归类。补记时用 `--type` 指定类型。单任务记录用 `--task` 关联已有任务并沿用任务名，跨任务总结用 `--title` 指定标题。旧版 `log` 命令省略类型时按 `result` 处理。补记不会改变任务状态。
+首次登记和 Agent 的任务更新会自动归类。单任务补记用 `--task` 关联已有任务并沿用任务名。项目总结用 `--type summary` 直接写正文，无需标题。旧版显示为 `Project summary` 的独立记录在读取时归入 **Summary**，原始日志保持不变。省略类型的新记录默认为 `result`。补记不会改变任务状态。
 
 ```powershell
 python panel.py agent log --project "GraphFold" --type result --task TASK_ID --note "The smaller model matched baseline accuracy on the validation set."
-python panel.py agent log --project "GraphFold" --type result --title "Comparison across seeds" --note "Runs T1 and T2 both met the validation target."
+python panel.py agent log --project "GraphFold" --type summary --note "T1 and T2 both met the validation target. Use the smaller model for the next evaluation."
 ```
 
 ## 本地档案

@@ -33,8 +33,9 @@ const created = {actor:'Agent', action:'attach', type:'new', at:100, task:'t1',
 const events = [
   created,
   {actor:'Agent', type:'check', action:'update', at:200, changes:{note:'Read <trial>.'}},
-  {actor:'Agent', type:'result', action:'note', at:300, note:'Selected baseline.'},
-  {actor:'Worktop', action:'restore', type:'check', note:'Hidden'},
+  {actor:'Agent', type:'result', action:'note', at:300, title:'Model choice', note:'Selected baseline.'},
+  {actor:'Agent', type:'summary', action:'note', at:350, title:'Project Summary', note:'Review <folds>.'},
+  {actor:'Worktop', action:'restore', type:'summary', note:'Hidden'},
   {actor:'Slurm', action:'update', type:'check', note:'Hidden'},
   {actor:'Agent', action:'archive', type:'new', note:'Hidden'},
   {actor:'Agent', action:'detach', type:'check', note:'Hidden'},
@@ -48,7 +49,11 @@ function titles() {
   assert.equal(rows.length, types().length);
   return rows.map(([, row]) => {
     const headings = [...row.matchAll(/<div class="journal-task">([\s\S]*?)<\/div>/g)];
-    assert.equal(headings.length, 1, 'Every log entry needs one title row');
+    if (row.includes('journal-type summary')) {
+      assert.equal(headings.length, 0);
+      return null;
+    }
+    assert.equal(headings.length, 1);
     const title = headings[0][1];
     assert.ok(title.replace(/<[^>]+>/g, '').trim());
     return title;
@@ -57,12 +62,15 @@ function titles() {
 projectLog('demo');
 assert.match(body.innerHTML, /<h2 id="paneTitle" hidden>Project Log<\/h2>/);
 assert.match(body.innerHTML, /class="pane-head hpair".*id="journalFilters".*data-action="close".*id="projectLog"/);
-assert.equal((body.innerHTML.match(/data-action="logType"/g) || []).length, 4);
+assert.equal((body.innerHTML.match(/data-action="logType"/g) || []).length, 5);
+assert.match(body.innerHTML, /data-key="summary"[^>]*>Summary<\/button>/);
 assert.doesNotMatch(log.innerHTML, /data-action="logType"/);
-assert.deepEqual(types(), ['result','check','new']);
+assert.deepEqual(types(), ['summary','result','check','new']);
 assert.doesNotMatch(log.innerHTML, /project-title|<h3>Demo<\/h3>|copyProject|Copy path/);
-const [resultTitle, checkTitle, linkedTitle] = titles();
-assert.match(resultTitle, /Project summary/);
+const [summaryTitle, resultTitle, checkTitle, linkedTitle] = titles();
+assert.equal(summaryTitle, null);
+assert.doesNotMatch(log.innerHTML, /Project summary/i);
+assert.match(resultTitle, /Model choice/);
 assert.match(checkTitle, /Progress check/);
 assert.doesNotMatch(resultTitle + checkTitle, /data-action="details"|class="status |undefined/);
 assert.match(linkedTitle, /data-action="details" data-key="t1">Analysis/);
@@ -91,6 +99,24 @@ assert.ok(log.innerHTML.indexOf('Later check.') < log.innerHTML.indexOf('Read &l
 updateLog('result');
 assert.deepEqual(types(), ['result']);
 assert.match(log.innerHTML, /Selected baseline/);
+assert.doesNotMatch(log.innerHTML, /Review/);
+projects[0].events.push({type:'result', at:420, note:'No heading.'});
+updateLog();
+assert.equal((log.innerHTML.match(/class="journal-task"/g) || []).length, 1);
+assert.doesNotMatch(log.innerHTML, /Project summary|undefined/i);
+updateLog('summary');
+assert.deepEqual(types(), ['summary']);
+assert.match(filters.innerHTML, /data-key="summary" aria-pressed="true"/);
+assert.match(log.innerHTML, /Review &lt;folds&gt;/);
+assert.ok(log.innerHTML.includes(date(350 * 1000)));
+assert.doesNotMatch(log.innerHTML, /Selected baseline|Project Summary|journal-task|data-action="details"/);
+projects[0].events.push({type:'summary', at:450, note:'Next steps.'});
+log.scrollTop = 120;
+updateLog();
+assert.equal(log.scrollTop, 120);
+assert.deepEqual(types(), ['summary','summary']);
+assert.match(log.innerHTML, /Next steps/);
+assert.doesNotMatch(log.innerHTML, /journal-task/);
 archived.add('t1');
 updateLog('new');
 assert.deepEqual(types(), ['new']);
@@ -104,6 +130,8 @@ assert.match(newTitle, /Task launch/);
 projects[0].events = [];
 updateLog();
 assert.match(log.innerHTML, /No new entries/);
+updateLog('summary');
+assert.match(log.innerHTML, /No summary entries/);
 updateLog('all');
 assert.match(log.innerHTML, /No log entries yet/);
 projects[0].archived = true;
