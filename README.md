@@ -177,7 +177,9 @@ python panel.py agent register --project "GraphFold" --name "Train graph encoder
 
 `register` 关联已有作业，`run` 会启动新命令并登记。已登记的 Slurm 作业随采样同步状态。Worktop 依据实际开始时间和预计完成时间估算进度。没有可靠估时的任务显示 `—`。
 
-跨会话跟踪时，向 Agent 提供 [Coding Panel Skill](agent-skill/coding-panel/SKILL.md) 和同一份仓库的绝对路径。Skill 说明如何查重、核实开始时间、更新 ETA，以及何时把结论写入项目日志。它不会定时唤醒 Agent。
+跨会话跟踪时，向 Agent 提供 [Coding Panel Skill](agent-skill/coding-panel/SKILL.md) 和同一份仓库的绝对路径。在支持本地 `automations` 和原对话执行的环境中，Agent 会为每个正式长程任务设置一次性定时器。排队时复核预计开工时间，运行后按 ETA 定时，估时变化时同步改期。到期后 Agent 在原对话中核验日志和产物，按授权续跑、重试或启动已约定的后续步骤。
+
+定时器由 Agent 管理。`timer.json` 在各任务档案中保存定时记录，不含凭据。运行时需要本机环境和相应的访问权限。Panel 不在后台调用模型，进度文件等外部来源引起的 ETA 变化在 Agent 下次检查时同步。
 
 ### 预算和支出
 
