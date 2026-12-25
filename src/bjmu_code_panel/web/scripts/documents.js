@@ -34,11 +34,11 @@ function renderDocs() {
     .map((g) => {
       const open = state.opened === g.id;
       return `<div class="doc-group">
-   <button type="button" class="doc-folder" data-action="docGroup" data-key="${esc(g.id)}" aria-expanded="${open}" aria-controls="docs-${esc(g.id)}">
-    ${ic('folder', 17)}<span>${esc(g.name)}</span>${ic('down', 15, 'doc-arrow')}
+   <button type="button" class="doc-folder" data-action="docGroup" data-key="${esc(g.id)}" title="${esc(g.name)}" aria-expanded="${open}" aria-controls="docs-${esc(g.id)}">
+    ${ic('folder', 17)}<span class="ellipsis">${esc(g.name)}</span>${ic('down', 15, 'doc-arrow')}
    </button>
    <div class="doc-items" id="docs-${esc(g.id)}" ${open ? '' : 'hidden'}>
-    ${g.documents.map((d) => `<button type="button" class="doc-pick" data-action="docOpen" data-key="${esc(d.url)}" ${d.url === state.page ? 'aria-current="page"' : ''}>${ic('file', 16)}<span>${esc(d.title)}</span></button>`).join('')}
+    ${g.documents.map((d) => `<button type="button" class="doc-pick" data-action="docOpen" data-key="${esc(d.url)}" title="${esc(d.title)}" ${d.url === state.page ? 'aria-current="page"' : ''}>${ic('file', 16)}<span class="ellipsis">${esc(d.title)}</span></button>`).join('')}
    </div>
   </div>`;
     })
