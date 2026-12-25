@@ -12,6 +12,7 @@ import secrets
 import threading
 import time
 
+from . import project_log
 from .configuration import CONFIG, FILES, platform_enabled
 from .panel_paths import DATA, component, key, log_paths, record_path
 
@@ -246,6 +247,9 @@ def project_entry(project, event, t=None, detach=False):
     """Append to the project journal under the shared archive lock."""
     pid = project_id(project)
     path = prepare_project(project)
+    kind = project_log.entry_type(event)
+    if kind:
+        event = dict(event, type=kind)
     doc = read(path) or dict(id=pid, name=project, created=event["at"], tasks={}, events=[])
     if t:
         if detach:
@@ -280,15 +284,26 @@ def archive_project(pid, archived):
         )
 
 
-def project_note(project, note):
+def project_note(project, note, kind="result", task=None):
     project, note = clean(project, 100), clean(note, 500)
     if not note or not project:
         raise ValueError("Enter a project and a log entry")
+    if kind not in project_log.TYPES:
+        raise ValueError("Unknown project log type")
     with writing():
         now = time.time()
-        return project_entry(
-            project, dict(at=now, time=iso(now), actor="Agent", action="note", note=note)
-        )
+        event = dict(at=now, time=iso(now), actor="Agent", action="note", type=kind, note=note)
+        if task is not None:
+            record = read_task(task_files(project, task) / "task.json", project)
+            if not record or not platform_enabled(record["platform"], FILES.current[1]):
+                raise ValueError("Task not found in this project")
+            event.update(
+                task=record["id"],
+                name=record["name"],
+                status=record["status"],
+                platform=record["platform"],
+            )
+        return project_entry(project, event)
 
 
 def project_paths(project=None):
@@ -307,21 +322,27 @@ def project_paths(project=None):
             continue
 
 
-def all_projects(project=None, *, visible_ids=None):
+def all_projects(project=None, *, visible_ids=None, journal=False):
     result = []
     for path in project_paths(project):
         try:
             p = read(path)
             if p and p.get("id") == project_id(path.parent.name) and p["name"] == path.parent.name:
-                p["events"] = [e for e in p.get("events", []) if milestone(e)]
+                if journal:
+                    p["events"] = project_log.recent(
+                        record_path(LOGS["projects"], p["name"]), p.get("events", []), visible_ids
+                    )
+                else:
+                    p["events"] = [e for e in p.get("events", []) if milestone(e)]
                 if visible_ids is not None:
                     p["tasks"] = {k: v for k, v in p.get("tasks", {}).items() if k in visible_ids}
-                    p["events"] = [
-                        e
-                        for e in p["events"]
-                        if e.get("platform") != "bjmu"
-                        and (not e.get("task") or e["task"] in visible_ids)
-                    ]
+                    if not journal:
+                        p["events"] = [
+                            e
+                            for e in p["events"]
+                            if e.get("platform") != "bjmu"
+                            and (not e.get("task") or e["task"] in visible_ids)
+                        ]
                 result.append(p)
         except (ValueError, OSError, KeyError):
             continue

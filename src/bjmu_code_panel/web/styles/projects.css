@@ -257,6 +257,44 @@ button.project-pick:hover,
   margin: 8px 0 20px;
   flex-wrap: wrap;
 }
+.project-title h3 {
+  overflow-wrap: anywhere;
+}
+.journal-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.journal-filters .tab {
+  min-height: 42px;
+  padding: 10px 4px;
+  font-size: 13px;
+}
+.journal-empty {
+  padding: 32px 0;
+  text-align: center;
+}
+.journal-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.journal-type::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.journal-type.new::before {
+  background: var(--brand);
+}
+.journal-type.result::before {
+  background: var(--ok-dot);
+}
 .journal-event {
   padding: 16px 0;
 }
@@ -276,6 +314,7 @@ button.project-pick:hover,
 }
 .journal-task button,
 .journal-task > span:first-child {
+  min-width: 0;
   font-size: 14px;
   overflow-wrap: anywhere;
   text-align: left;

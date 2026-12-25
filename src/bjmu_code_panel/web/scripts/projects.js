@@ -49,39 +49,42 @@ function renderProjects() {
 }
 function journalTask(e, project) {
   if (!e.task) return '';
-  const name = esc(taskName(e.task, e.name, project.name));
-  const title = canViewTask(getTask(e.task))
+  const task = getTask(e.task);
+  const name = esc(taskName(e.task, e.name || task?.name || e.task, project.name));
+  const title = canViewTask(task)
     ? `<button class="textbtn" data-action="details" data-key="${esc(e.task)}">${name}</button>`
     : `<span>${name}</span>`;
-  return `<div class="journal-task">${title}${stateTag(e.status, null, e.changes?.reason)}</div>`;
+  const status = e.status ? stateTag(e.status, null, e.changes?.reason) : '';
+  return `<div class="journal-task">${title}${status}</div>`;
 }
-function logEntries(project) {
-  const entries = (project.events || []).slice().reverse();
+const logTypes = { all: 'All', new: 'New', check: 'Check', result: 'Result' };
+function logEntries(project, filter = 'all') {
+  const entries = (project.events || []).filter((e) =>
+    (!e.actor || e.actor === 'Agent') &&
+    !['archive', 'restore', 'detach'].includes(e.action) &&
+    e.type !== 'all' && Object.hasOwn(logTypes, e.type) &&
+    (filter === 'all' || e.type === filter),
+  ).reverse();
+  const filters = Object.entries(logTypes).map(([type, label]) =>
+    `<button type="button" class="tab${filter === type ? ' on' : ''}" data-action="logType" data-key="${type}" aria-pressed="${filter === type}" aria-controls="journalEntries">${label}</button>`,
+  );
+  const empty = filter === 'all' ? 'No log entries yet' : `No ${filter} entries`;
   return `<div class="project-title hpair"><h3>${esc(project.name)}</h3><button class="textbtn" data-action="copyProject" data-key="${esc(project.id)}">${ic('copy', 14)}Copy path</button></div>
- <div class="journal">${entries
+ <div class="journal-filters" role="group" aria-label="Filter project log by type">${filters.join('')}</div>
+ <div id="journalEntries" class="journal">${entries
    .map((e) => {
-     const action =
-       {
-         attach: 'Task added',
-         detach: 'Task removed',
-         note: 'Note',
-         update: 'Updated',
-         archive: 'Project archived',
-         restore: 'Project restored',
-       }[e.action] || 'Updated';
      const fields = e.changes || {},
        summary = [
          fields.stage,
-         e.note || fields.note,
+         e.note || fields.note || (e.type === 'new' && fields.description),
          fields.reason,
          fields.monitor_error,
-         fields.archived != null && !fields.name ? (fields.archived ? 'Archived' : 'Restored') : '',
        ].filter(Boolean);
-     return `<article class="journal-event"><div class="line sub">${date(e.at * 1000)} · ${esc(e.actor)} · ${action}</div>
+     return `<article class="journal-event"><div class="line sub"><span class="journal-type ${e.type}">${logTypes[e.type]}</span>${date(e.at * 1000)}</div>
   ${journalTask(e, project)}
   ${summary.length ? `<p>${esc(summary.join(' · '))}</p>` : ''}</article>`;
    })
-   .join('')}</div>`;
+   .join('') || `<p class="journal-empty muted" role="status">${empty}</p>`}</div>`;
 }
 function projectLog(id) {
   const p = projects.find((x) => x.id === id);
@@ -89,10 +92,11 @@ function projectLog(id) {
   showPane('Project Log', `<section id="projectLog" data-project="${esc(id)}"></section>`, true);
   replacePreserving('projectLog', logEntries(p));
 }
-function updateLog() {
+function updateLog(filter) {
   const el = $('projectLog');
   if (!el || !$('pane').open) return;
   const p = projects.find((x) => x.id === el.dataset.project);
-  if (!p || p.archived) $('pane').close();
-  else replacePreserving('projectLog', logEntries(p));
+  if (!p || p.archived) return $('pane').close();
+  if (Object.hasOwn(logTypes, filter)) el.dataset.filter = filter;
+  replacePreserving('projectLog', logEntries(p, el.dataset.filter));
 }

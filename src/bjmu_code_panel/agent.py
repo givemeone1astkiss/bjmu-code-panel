@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .configuration import FILES, platform_enabled
 from .panel_paths import ROOT
+from .project_log import TYPES as LOG_TYPES
 from .records import (
     FINAL,
     LOGS,
@@ -185,8 +186,17 @@ def main(argv=None):
     report.add_argument("--description", required=True)
     report.add_argument("--members", nargs="+", required=True, metavar="TASK_ID")
     sp.add_parser("ungroup", help="Remove a report and keep each task").add_argument("uid")
-    log = sp.add_parser("log")
+    log = sp.add_parser("log", help="Add an Agent entry to the project log")
     log.add_argument("--project", required=True)
+    log.add_argument(
+        "--type",
+        dest="kind",
+        type=str.lower,
+        choices=LOG_TYPES,
+        default="result",
+        help="Project log category (default: result)",
+    )
+    log.add_argument("--task", metavar="TASK_ID", help="Link an existing task in this project")
     log.add_argument("--note", required=True)
     sp.add_parser("show", parents=[scope], help="Read one task by ID").add_argument("uid")
     for sub in ["register", "update", "heartbeat", "run", "_worker"]:
@@ -273,7 +283,7 @@ def main(argv=None):
             visible_ids = None
             if not platform_enabled("bjmu", display):
                 visible_ids = {t["id"] for t in all_tasks(display=display)}
-            write(all_projects(visible_ids=visible_ids))
+            write(all_projects(visible_ids=visible_ids, journal=True))
         return 0
     if action in ("docs", "doc-init"):
         from . import documents
@@ -296,6 +306,8 @@ def main(argv=None):
         write(
             dict(
                 project=p["name"],
+                type=args["kind"],
+                task=args["task"],
                 archive=str(PROJECTS / p["name"]),
                 log=str(record_path(LOGS["projects"], p["name"])),
                 updated=p["updated"],
@@ -418,7 +430,11 @@ def main(argv=None):
                     start_new_session=os.name != "nt",
                 )
             except OSError:
-                edit(uid, {"status": "failed", "note": "Background monitor did not start"}, "Agent")
+                edit(
+                    uid,
+                    {"status": "failed", "note": "Background monitor did not start"},
+                    "Process monitor",
+                )
                 raise
             return 0
         return run(uid, command)

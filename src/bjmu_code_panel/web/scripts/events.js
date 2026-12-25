@@ -77,6 +77,9 @@ function handleClick(e) {
     case 'projectLog':
       projectLog(key);
       return;
+    case 'logType':
+      updateLog(key);
+      return;
     case 'archiveProject':
     case 'restoreProject':
     case 'deleteProject': {

@@ -177,7 +177,7 @@ def create(project, title):
                 at=now,
                 time=iso(now),
                 actor="Agent",
-                action="note",
+                action="document",
                 note="Document created · " + title,
             ),
         )

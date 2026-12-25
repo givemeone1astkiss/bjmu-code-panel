@@ -59,6 +59,92 @@ class PanelTests(unittest.TestCase):
         self.assertIn("port", self.cli("start", success=False).stderr)
         self.assertFalse((self.home / "data/service.json").exists())
 
+    def test_typed_project_notes_and_task_ownership(self):
+        self.cli("init")
+        self.agent(
+            "register",
+            "--project",
+            "Study",
+            "--name",
+            "Evaluate",
+            "--description",
+            "Compare models",
+            "--type",
+            "CPU",
+            "--id",
+            "eval",
+        )
+        self.agent("update", "eval", "--note", "10 batches checked")
+        self.agent("update", "eval", "--status", "done", "--note", "All outputs verified")
+        base = ("log", "--project", "Study", "--note", "Review evidence")
+        note = self.agent(*base, "--task", "eval", "--type", "CHECK")
+        self.assertEqual((note["type"], note["task"]), ("check", "eval"))
+        self.assertEqual(self.agent(*base)["type"], "result")
+        self.agent(*base, "--type", "new")
+        self.cli("agent", *base, "--type", "archive", success=False)
+        self.cli(
+            "agent", "log", "--project", "Other", "--task", "eval", "--note", "Wrong", success=False
+        )
+        self.assertFalse((self.home / "projects/Other").exists())
+        events = self.agent("projects")[0]["events"]
+        self.assertEqual(
+            [e["type"] for e in events], ["new", "check", "result", "check", "result", "new"]
+        )
+        self.assertEqual(events[3]["name"], "Evaluate")
+        self.assertEqual(self.agent("show", "eval")["revision"], 3)
+        stored = [
+            json.loads(line) for line in Path(note["log"]).read_text(encoding="utf8").splitlines()
+        ]
+        self.assertEqual([e["type"] for e in stored], [e["type"] for e in events])
+
+    def test_project_log_excludes_operations_and_preserves_history(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+import json
+from bjmu_code_panel import records, server
+def tasks():
+    return server.snapshot('overview')['projects'][0]['events']
+def change(patch, actor='Agent'):
+    records.edit('eval',patch,actor)
+records.edit('eval', dict(project='Study', name='Evaluate', description='Compare', platform='local'),
+             create=True)
+change({'note':'Batch 1 done'})
+change({'stage':'auto'},'Progress file')
+change({'status':'done'},'Slurm')
+change({'note':'Metrics verified'})
+change({'pinned':True},'Worktop')
+change({'archived':True},'Worktop')
+records.archive_project('study',True)
+records.archive_project('study',False)
+assert [e['type'] for e in tasks()] == ['new','check','result']
+assert all(e['actor']=='Agent' for e in tasks())
+assert {e['actor'] for e in records.read(records.taskpath('eval'))['events']} == {
+    'Agent','Progress file','Slurm','Worktop'}
+log = records.record_path(records.LOGS['projects'], 'Study')
+data = [json.loads(line) for line in log.read_text(encoding='utf8').splitlines()]
+assert {'archive','restore'} <= {e['action'] for e in data}
+for e in data:
+    e.pop('type',None)
+data.extend([dict(actor='Agent',action='note',at=20,note='Reviewed comparison'),
+             dict(actor='Agent',action='note',at=21,note='Document created · Demo')])
+for i in range(50):
+    data.append(dict(actor='Agent',action='update',task='eval',at=30+i,status='running',
+                     changes={'note':str(i)}))
+log.write_text(''.join(json.dumps(e)+chr(10) for e in data)+'{', encoding='utf8')
+before=log.read_bytes()
+entries=tasks()
+assert [e['type'] for e in entries] == ['new','result','result'] + ['check']*40
+assert entries[3]['changes']['note']=='10' and entries[-1]['changes']['note']=='49'
+entries[-1]['changes']['note']='polluting cache'
+assert tasks()[-1]['changes']['note']=='49' and before==log.read_bytes()
+log.write_bytes(before[:-1])
+records.project_note('Study','New decision on scores')
+assert tasks()[-1]['note']=='New decision on scores'
+""",
+        )
+
     def test_only_bjmu_and_laptop_on_first_start(self):
         self.cli("init")
         self.invoke(

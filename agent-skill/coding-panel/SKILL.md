@@ -68,7 +68,7 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 
 ## 任务监视
 
-**Task 记录运行到哪一步，Project 记录结果会怎样影响下次决策。** 两级日志都要能追溯到实际任务。它们不触发 Doc 写作。
+**Task 保存单次运行的详细记录，Project Log 按任务启动、检查和结果整理展示 Agent 的记录。** 两级日志都要能追溯到实际任务。它们不触发 Doc 写作。
 
 ### 发现 Stale 时优先处理
 
@@ -86,12 +86,19 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 | --- | --- |
 | 程序日志 | 运行时保存标准输出、错误和关键指标。大文件留在计算设备，档案只记路径、必要证据和检查点。 |
 | Task 日志 | 用 `update` 记录本次检查的状态、阶段、实测进度、异常、采取的措施和输出位置。确认仍在运行且阶段无变化时可用 `heartbeat` 更新心跳与估时。 |
-| Project 日志 | 系统会追加任务变化。Agent 另用 `log --project` 写有复用价值的结论，注明任务 ID、关键证据、适用条件、建议和待验证项。避免逐条转抄进度。没有依据时不编造结论。 |
+| Project Log | 按下表记录 `new`、`check`、`result`。已通过任务操作写入的内容不再重复抄录。 |
 
-**同一次训练的两种写法（示例）**
+### Project Log 格式
 
-- **Task**　已完成 20 轮，20 个检查点均可读取。第 18 轮验证损失 0.210，第 20 轮为 0.226，评测文件已校验。
-- **Project**　任务 `train-01` 在相同验证集上的最低损失出现在第 18 轮。下一次对比使用验证损失最低的检查点，保留第 20 轮作对照。单次结果不足以把 18 轮设为所有实验的停止条件。
+| 类型 | 写入时机 | 正文要求 |
+| --- | --- | --- |
+| `new` | `register` 或 `run` 首次挂载时自动生成一次。接管同一次运行不再新增。 | 在 `--description` 和 `--note` 中写清任务目标、范围、真实设备、预期产物与位置。 |
+| `check` | 排队或运行中实际检查后，使用 `update TASK_ID --note` 和核实过的状态、时间参数。 | 写明本次观察、证据、进展或异常、估时依据和下次检查安排。单纯的心跳和数值刷新不单列。 |
+| `result` | 结束时用 `update` 写终态和验收备注。若调度器已写终态，直接补 `--note`。阶段性成果或多任务对比可另写 `log --type result`。 | 写清已核实的输出、指标或失败原因、证据位置、适用范围和对后续工作的建议。区分已验证结论和待验证项。 |
+
+需单独补记时使用 `python -B $panel agent log --project "Study" --type check --task TASK_ID --note "..."`。显式选用 `new`、`check` 或 `result`，不要在正文重复类型、来源或时间标签。单任务用 `--task` 关联本项目已有记录，跨任务总结省略该参数并在正文列出相关任务 ID。补记不会更新任务状态、心跳或估时。不要用它代替挂载、巡检或验收。
+
+Project Log 只展示 Agent 产生的上述三类记录。项目归档与恢复、界面操作、文档创建和自动采样不列入其中。不要为这些操作另写项目日志。
 
 默认任务日志在 `projects/<项目名>/tasks/<任务ID>/events.jsonl`，项目日志在 `projects/<项目名>/events.jsonl`。按 `config.json` 的 `logs` 和 CLI 返回路径读写。日志不包含凭据、敏感样本和完整命令行。
 
@@ -141,8 +148,8 @@ python -B $panel agent show TASK_ID --project "Study"
 python -B $panel agent update TASK_ID --status done --note "All 20 checkpoints and validation metrics verified."
 # 已有终态时只补验收备注
 python -B $panel agent update TASK_ID --note "All 20 checkpoints readable. Validation loss 0.210 at epoch 18 and 0.226 at epoch 20."
-# 有可复用结论时写项目日志
-python -B $panel agent log --project "Study" --note "train-01: epoch 18 minimized validation loss (0.210 vs 0.226 at epoch 20). Compare best checkpoints on the same split. Retest before changing the stopping rule."
+# 有额外分析结论时补记 result
+python -B $panel agent log --project "Study" --type result --task TASK_ID --note "Validation loss was lowest at epoch 18 (0.210 vs 0.226 at epoch 20). Compare both checkpoints on the same split before changing the stopping rule."
 ```
 
 ## 持久资产的复用与维护

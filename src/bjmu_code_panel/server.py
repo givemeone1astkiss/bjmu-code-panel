@@ -94,7 +94,7 @@ def snapshot(view=None):
     visible_ids = {t["id"] for t in rows} if cluster_off else None
     if cluster_off:
         public["taskNames"] = {k: v for k, v in display["taskNames"].items() if k in visible_ids}
-    projects = all_projects(visible_ids=visible_ids)
+    projects = all_projects(visible_ids=visible_ids, journal=view != "resources")
     for task in rows:
         task["project_id"] = task_project_id(task)
     hidden = {p["id"] for p in projects if p.get("archived")}
