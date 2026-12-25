@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from collections import deque
 from functools import lru_cache
 
@@ -35,6 +36,30 @@ def entry_type(event):
     return "result" if event.get("status") in ("done", "failed", "cancelled") else "check"
 
 
+def _repeats_result(note, results):
+    """Keep the linked verification when a second note only repeats it with a job label."""
+    if note.get("action") != "note" or note.get("title"):
+        return False
+    for _, event in reversed(results):
+        if not 0 <= note["at"] - event["at"] <= 120 or event.get("action") != "update":
+            continue
+        task = event.get("task")
+        body = event["changes"].get("note")
+        if not task or not body or not note["note"].endswith(body):
+            continue
+        prefix = note["note"].removesuffix(body).strip()
+        if note.get("task"):
+            if task == note["task"] and not prefix:
+                return True
+            continue
+        # Older standalone Slurm notes prefixed the exact text with a task name and job ID.
+        if task.startswith("slurm-") and event.get("name"):
+            label = event["name"] + " " + task.removeprefix("slurm-")
+            if re.fullmatch(r"(?:[\w.-]+-)?" + re.escape(label) + r"[.:]?", prefix):
+                return True
+    return False
+
+
 def _select(events, visible):
     # Busy jobs can produce thousands of checks between a launch and a result.
     groups = {kind: deque(maxlen=PER_TYPE) for kind in TYPES}
@@ -49,6 +74,8 @@ def _select(events, visible):
         ):
             continue
         kind = entry_type(event)
+        if kind == "result" and _repeats_result(event, groups["result"]):
+            continue
         if kind:
             groups[kind].append((i, dict(event, type=kind)))
     return [entry for _, entry in sorted(item for group in groups.values() for item in group)]

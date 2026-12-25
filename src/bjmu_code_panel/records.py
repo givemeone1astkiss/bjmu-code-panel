@@ -284,7 +284,7 @@ def archive_project(pid, archived):
         )
 
 
-def project_note(project, note, kind="result", task=None):
+def project_note(project, note, kind="result", task=None, title=None):
     project, note = clean(project, 100), clean(note, 500)
     if not note or not project:
         raise ValueError("Enter a project and a log entry")
@@ -293,6 +293,10 @@ def project_note(project, note, kind="result", task=None):
     with writing():
         now = time.time()
         event = dict(at=now, time=iso(now), actor="Agent", action="note", type=kind, note=note)
+        if title is not None:
+            event["title"] = clean(title, 100)
+            if not event["title"]:
+                raise ValueError("Enter a nonempty project log title")
         if task is not None:
             record = read_task(task_files(project, task) / "task.json", project)
             if not record or not platform_enabled(record["platform"], FILES.current[1]):

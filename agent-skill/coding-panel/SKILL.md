@@ -96,7 +96,12 @@ python -B $panel agent report --id batch-check --name "Batch validation" --descr
 | `check` | 排队或运行中实际检查后，使用 `update TASK_ID --note` 和核实过的状态、时间参数。 | 写明本次观察、证据、进展或异常、估时依据和下次检查安排。单纯的心跳和数值刷新不单列。 |
 | `result` | 结束时用 `update` 写终态和验收备注。若调度器已写终态，直接补 `--note`。阶段性成果或多任务对比可另写 `log --type result`。 | 写清已核实的输出、指标或失败原因、证据位置、适用范围和对后续工作的建议。区分已验证结论和待验证项。 |
 
-需单独补记时使用 `python -B $panel agent log --project "Study" --type check --task TASK_ID --note "..."`。显式选用 `new`、`check` 或 `result`，不要在正文重复类型、来源或时间标签。单任务用 `--task` 关联本项目已有记录，跨任务总结省略该参数并在正文列出相关任务 ID。补记不会更新任务状态、心跳或估时。不要用它代替挂载、巡检或验收。
+需单独补记时，显式选用 `new`、`check` 或 `result`。单任务用 `--task` 关联本项目已有记录，标题自动沿用任务名。独立项目记录或跨任务总结用 `--title` 写简短的英文主题，正文列出涉及的任务 ID 和新增结论。不要给同一段验收备注加上名称或作业号再重复写入。补记不会更新任务状态、心跳或估时。
+
+```powershell
+python -B $panel agent log --project "Study" --type check --task TASK_ID --note "Verified the recovered checkpoint against the run log."
+python -B $panel agent log --project "Study" --type result --title "Validation across seeds" --note "Runs T1 and T2 both met the validation target."
+```
 
 Project Log 只展示 Agent 产生的上述三类记录。项目归档与恢复、界面操作、文档创建和自动采样不列入其中。不要为这些操作另写项目日志。
 

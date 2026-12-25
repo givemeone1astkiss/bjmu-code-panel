@@ -182,10 +182,11 @@ python panel.py agent register --project "GraphFold" --name "Train graph encoder
 
 在 Worktop 点击项目旁的日志图标。**New** 显示首次挂载的任务，**Check** 显示 Agent 的检查记录，**Result** 显示结束验收和结果总结。**All** 合并显示每类最近 40 条。界面操作和自动采样留在原始记录中，不占用展示名额。
 
-首次登记和 Agent 的任务更新会自动归类。需要单独补记时，用 `--type` 指定类型，`--task` 可关联本项目已有任务。旧版 `log` 命令省略类型时按 `result` 处理。补记不会改变任务状态。
+首次登记和 Agent 的任务更新会自动归类。补记时用 `--type` 指定类型。单任务记录用 `--task` 关联已有任务并沿用任务名，跨任务总结用 `--title` 指定标题。旧版 `log` 命令省略类型时按 `result` 处理。补记不会改变任务状态。
 
 ```powershell
 python panel.py agent log --project "GraphFold" --type result --task TASK_ID --note "The smaller model matched baseline accuracy on the validation set."
+python panel.py agent log --project "GraphFold" --type result --title "Comparison across seeds" --note "Runs T1 and T2 both met the validation target."
 ```
 
 ## 本地档案

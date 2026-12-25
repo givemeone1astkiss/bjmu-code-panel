@@ -197,6 +197,7 @@ def main(argv=None):
         help="Project log category (default: result)",
     )
     log.add_argument("--task", metavar="TASK_ID", help="Link an existing task in this project")
+    log.add_argument("--title", help="Short heading for a standalone project entry")
     log.add_argument("--note", required=True)
     sp.add_parser("show", parents=[scope], help="Read one task by ID").add_argument("uid")
     for sub in ["register", "update", "heartbeat", "run", "_worker"]:

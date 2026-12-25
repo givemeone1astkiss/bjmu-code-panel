@@ -1,5 +1,4 @@
 let projects = [],
-  projectRoot = '',
   projectFilter = '',
   archivedProjects = new Set();
 const projectOf = (t) => t.raw.project_id;
@@ -47,14 +46,16 @@ function renderProjects() {
   replacePreserving('archivedProjects', `<h2>Archived Projects</h2>
     <div class="project-rows">${saved.join('') || '<span class="archive-empty muted">No archived projects</span>'}</div>`);
 }
+const journalTitles = { new: 'Task launch', check: 'Progress check', result: 'Project summary' };
 function journalTask(e, project) {
-  if (!e.task) return '';
-  const task = getTask(e.task);
-  const name = esc(taskName(e.task, e.name || task?.name || e.task, project.name));
+  const task = e.task && getTask(e.task);
+  const name = esc(e.title || (e.task
+    ? taskName(e.task, e.name || task?.name || e.task, project.name)
+    : journalTitles[e.type]));
   const title = canViewTask(task)
     ? `<button class="textbtn" data-action="details" data-key="${esc(e.task)}">${name}</button>`
     : `<span>${name}</span>`;
-  const status = e.status ? stateTag(e.status, null, e.changes?.reason) : '';
+  const status = e.task && e.status ? stateTag(e.status, null, e.changes?.reason) : '';
   return `<div class="journal-task">${title}${status}</div>`;
 }
 const logTypes = { all: 'All', new: 'New', check: 'Check', result: 'Result' };
@@ -69,8 +70,7 @@ function logEntries(project, filter = 'all') {
     `<button type="button" class="tab${filter === type ? ' on' : ''}" data-action="logType" data-key="${type}" aria-pressed="${filter === type}" aria-controls="journalEntries">${label}</button>`,
   );
   const empty = filter === 'all' ? 'No log entries yet' : `No ${filter} entries`;
-  return `<div class="project-title hpair"><h3>${esc(project.name)}</h3><button class="textbtn" data-action="copyProject" data-key="${esc(project.id)}">${ic('copy', 14)}Copy path</button></div>
- <div class="journal-filters" role="group" aria-label="Filter project log by type">${filters.join('')}</div>
+  return `<div class="journal-filters" role="group" aria-label="Filter project log by type">${filters.join('')}</div>
  <div id="journalEntries" class="journal">${entries
    .map((e) => {
      const fields = e.changes || {},

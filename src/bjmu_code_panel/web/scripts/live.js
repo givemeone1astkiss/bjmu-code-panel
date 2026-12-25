@@ -116,7 +116,6 @@ function acceptSnapshot(doc, manual = false) {
     return;
   }
   projects = doc.projects || [];
-  projectRoot = doc.project_root || '';
   archivedProjects = new Set(projects.filter((p) => p.archived).map((p) => p.id));
   const available = doc.tasks.filter((t) => !archivedProjects.has(t.project_id));
   const hosts = doc.resources;

@@ -253,18 +253,11 @@ button.project-pick:hover,
 #projectLog {
   padding: 0 32px 32px;
 }
-.project-title {
-  margin: 8px 0 20px;
-  flex-wrap: wrap;
-}
-.project-title h3 {
-  overflow-wrap: anywhere;
-}
 .journal-filters {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  margin-bottom: 8px;
+  margin: 8px 0;
 }
 .journal-filters .tab {
   min-height: 42px;
@@ -316,8 +309,13 @@ button.project-pick:hover,
 .journal-task > span:first-child {
   min-width: 0;
   font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
   overflow-wrap: anywhere;
   text-align: left;
+}
+.journal-task > span:first-child {
+  color: var(--ink);
 }
 .journal-task .status {
   flex: none;

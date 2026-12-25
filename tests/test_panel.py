@@ -80,7 +80,8 @@ class PanelTests(unittest.TestCase):
         note = self.agent(*base, "--task", "eval", "--type", "CHECK")
         self.assertEqual((note["type"], note["task"]), ("check", "eval"))
         self.assertEqual(self.agent(*base)["type"], "result")
-        self.agent(*base, "--type", "new")
+        self.agent(*base, "--type", "new", "--title", "Second validation round")
+        self.cli("agent", *base, "--title", "   ", success=False)
         self.cli("agent", *base, "--type", "archive", success=False)
         self.cli(
             "agent", "log", "--project", "Other", "--task", "eval", "--note", "Wrong", success=False
@@ -91,11 +92,37 @@ class PanelTests(unittest.TestCase):
             [e["type"] for e in events], ["new", "check", "result", "check", "result", "new"]
         )
         self.assertEqual(events[3]["name"], "Evaluate")
+        self.assertEqual(events[-1]["title"], "Second validation round")
         self.assertEqual(self.agent("show", "eval")["revision"], 3)
         stored = [
             json.loads(line) for line in Path(note["log"]).read_text(encoding="utf8").splitlines()
         ]
         self.assertEqual([e["type"] for e in stored], [e["type"] for e in events])
+
+    def test_log_keeps_the_linked_result_and_preserves_independent_notes(self):
+        self.cli("init")
+        self.invoke(
+            "-c",
+            """
+from bjmu_code_panel import project_log
+event = dict(at=100, actor='Agent', action='update', status='done', task='slurm-123',
+             name='Trial 1', changes={'note':'All batches verified.'})
+note = dict(at=108, actor='Agent', action='note', note='Set-Trial 1 123. All batches verified.')
+def view(*notes):
+    return project_log._select([event, *notes], None)
+assert [r.get('task') for r in view(note)] == ['slurm-123']
+assert len(view(dict(note, task='slurm-123', note='All batches verified.'))) == 1
+for independent in (
+    dict(note, note='Set-Trial 1 124. All batches verified.'),
+    dict(note, note='Set-Trial 1 123. Compared both runs. All batches verified.'),
+    dict(note, note='All batches verified.'),
+    dict(note, title='Independent cross-check'),
+    dict(note, at=300),
+    dict(note, type='check'),
+):
+    assert len(view(independent)) == 2, independent
+""",
+        )
 
     def test_project_log_excludes_operations_and_preserves_history(self):
         self.cli("init")

@@ -100,11 +100,6 @@ function handleClick(e) {
       });
       return;
     }
-    case 'copyProject': {
-      const project = projects.find((x) => x.id === key);
-      if (project) copyText(projectRoot + '\\' + project.name);
-      return;
-    }
     case 'device':
       deviceFilter = deviceFilter === device ? '' : device;
       break;
