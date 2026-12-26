@@ -177,9 +177,11 @@ python panel.py agent register --project "GraphFold" --name "Train graph encoder
 
 `register` 关联已有作业，`run` 会启动新命令并登记。已登记的 Slurm 作业随采样同步状态。Worktop 依据实际开始时间和预计完成时间估算进度。没有可靠估时的任务显示 `—`。
 
-跨会话跟踪时，向 Agent 提供 [Coding Panel Skill](agent-skill/coding-panel/SKILL.md) 和同一份仓库的绝对路径。在支持本地 `automations` 和原对话执行的环境中，Agent 会为每个正式长程任务设置一次性定时器。排队时复核预计开工时间，运行后按 ETA 定时，估时变化时同步改期。到期后 Agent 在原对话中核验日志和产物，按授权续跑、重试或启动已约定的后续步骤。
+跨会话跟踪时，向 Agent 提供 [Coding Panel Skill](agent-skill/coding-panel/SKILL.md) 和同一份仓库的绝对路径。请连同 `scripts/` 一起安装。新任务使用 Codex 桌面端绑定原对话的 heartbeat。Agent 会在排队时复核开工时间，运行后按 ETA 安排检查，提前或延后时同步改期。到期后在原对话核对日志和产物，按授权恢复或接续任务。
 
-定时器由 Agent 管理。`timer.json` 在各任务档案中保存定时记录，不含凭据。运行时需要本机环境和相应的访问权限。Panel 不在后台调用模型，进度文件等外部来源引起的 ETA 变化在 Agent 下次检查时同步。
+[计划核验脚本](agent-skill/coding-panel/scripts/heartbeat.py) 生成定时参数并只读核对本机保存的目标线程、状态和时间规则（核验需 Python 3.11+）。计划记录保存在各任务的 `timer.json`。只有完成现场检查并回读任务档案才算复核成功。
+
+自动复核依赖原对话的桌面定时工具和本机访问权限。部分 WSL 对话可能缺少此工具，Agent 会报告未设置并保留待查时间，不另开云端对话。电脑休眠或对话忙碌可能延迟触发。Panel 不在后台调用模型，外部程序改变的 ETA 在 Agent 下次检查时同步。
 
 ### 预算和支出
 
