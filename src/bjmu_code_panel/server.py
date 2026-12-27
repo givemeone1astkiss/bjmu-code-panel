@@ -384,11 +384,15 @@ class Server(http.server.ThreadingHTTPServer):
 def serve():
     with Server(("127.0.0.1", PORT), Handler) as srv:
         from .build import build
+        from .reviews import watch
 
         build(PORT, PAGE)
         srv.timeout = 0.35
         signal.signal(signal.SIGTERM, lambda *_: STOP.set())
         threads = start(STOP)
+        worker = threading.Thread(target=watch, args=(STOP,), name="panel-reviews", daemon=True)
+        worker.start()
+        threads.append(worker)
         atomic(
             DATA / "service.json",
             {

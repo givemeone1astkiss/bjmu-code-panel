@@ -82,6 +82,7 @@ def log_paths(settings):
                 raw.count("{id}") != 1
                 or path.suffix.lower() != ".json"
                 or path == paths["tasks"].with_name("task.json")
+                or path == paths["tasks"].with_name("timer.json")
             ):
                 raise ValueError("logs.progress needs a separate JSON file for each {task} or {id}")
         elif "{" in raw or path.suffix.lower() != (".log" if name == "service" else ".jsonl"):

@@ -1,0 +1,149 @@
+#!/usr/bin/python3
+"""Ubuntu CLI. One Windows writer owns Panel state. Local workloads keep Linux PIDs."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WIN_PATH = subprocess.check_output(["wslpath", "-w", str(ROOT / "panel.py")], text=True).strip()
+PY = shutil.which("python.exe")
+if not PY:
+    raise SystemExit("Windows python.exe is missing from the WSL PATH.")
+ENV = dict(os.environ)
+# Preserve the originating Codex thread across WSL interop. The Windows entry
+# point always resolves the Panel archive relative to its own installation.
+ignored = ("CODING_PANEL_HOME", "CODING_PANEL_DATA", "CODEX_THREAD_ID", "PANEL_ORIGIN_DISTRO")
+for item in ignored[:2]:
+    ENV.pop(item, None)
+forwarded = [v for v in ENV.get("WSLENV", "").split(":") if v and v.split("/")[0] not in ignored]
+if ENV.get("CODEX_THREAD_ID"):
+    ENV["PANEL_ORIGIN_DISTRO"] = ENV.get("WSL_DISTRO_NAME") or "unknown"
+    forwarded.extend(("CODEX_THREAD_ID/w", "PANEL_ORIGIN_DISTRO/w"))
+ENV["WSLENV"] = ":".join(forwarded)
+PREFIX = [PY, "-B", "-X", "utf8", WIN_PATH]
+
+
+def local_paths(obj):
+    if isinstance(obj, list):
+        return [local_paths(v) for v in obj]
+    if isinstance(obj, dict):
+        for key in ("archive", "progress", "log", "document", "script", "images", "data", "libs"):
+            value = obj.get(key)
+            if isinstance(value, str) and re.match(r"^[A-Za-z]:[\\/]", value):
+                obj[key] = "/mnt/" + value[0].lower() + value[2:].replace("\\", "/")
+    return obj
+
+
+def agent(args):
+    res = subprocess.run(PREFIX + ["agent", *args], stdout=subprocess.PIPE, env=ENV)
+    if res.returncode:
+        if res.stdout:
+            sys.stderr.buffer.write(res.stdout)
+        raise SystemExit(res.returncode)
+    try:
+        return local_paths(json.loads(res.stdout))
+    except (ValueError, UnicodeError):
+        sys.stdout.buffer.write(res.stdout)
+        raise SystemExit(0)
+
+
+def launch(args, cmd, detached):
+    # A short-lived gate keeps the PID stable across exec, and prevents a launch
+    # if registration fails. No command text or shell expansion enters the log.
+    r, w = os.pipe()
+    gate = (
+        "import os,sys;fd=int(sys.argv[1]);go=os.read(fd,1);os.close(fd);"
+        "go or sys.exit(125);os.execvp(sys.argv[2],sys.argv[2:])"
+    )
+    try:
+        child = subprocess.Popen(
+            [sys.executable, "-c", gate, str(r), *cmd],
+            pass_fds=(r,),
+            stdin=subprocess.DEVNULL if detached else None,
+            stdout=subprocess.DEVNULL if detached else None,
+            stderr=subprocess.DEVNULL if detached else None,
+        )
+    finally:
+        os.close(r)
+    try:
+        task = agent(
+            [
+                "register",
+                *args,
+                "--platform",
+                "local",
+                "--status",
+                "running",
+                "--watch-pid",
+                str(child.pid),
+            ]
+        )
+    except BaseException:
+        os.close(w)
+        child.wait()
+        raise
+    os.write(w, b"1")
+    os.close(w)
+    print(json.dumps(task, ensure_ascii=False), flush=True)
+    if detached:
+        with open(os.devnull, "w") as null:
+            os.dup2(null.fileno(), 1)
+            os.dup2(null.fileno(), 2)
+    code = child.wait()
+    if code < 0:
+        code = 128 - code
+    agent(
+        [
+            "update",
+            task["id"],
+            "--exit-code",
+            str(code),
+            "--status",
+            "done" if code == 0 else "failed",
+        ]
+    )
+    return code
+
+
+def main(args):
+    if args[:1] != ["agent"]:
+        os.execve(PY, PREFIX + args, ENV)
+    if args[:2] == ["agent", "run"] and "--" in args:
+        split = args.index("--")
+        options, cmd = args[2:split], args[split + 1 :]
+        if not cmd:
+            raise SystemExit("Supply the WSL command after --")
+        if "--detach" in options:
+            options.remove("--detach")
+            watcher = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "agent",
+                    "run",
+                    *options,
+                    "--",
+                    *cmd,
+                ],
+                env=dict(os.environ, _PANEL_CHILD="1"),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                start_new_session=True,
+            )
+            line = watcher.stdout.readline()
+            if not line:
+                return watcher.wait() or 1
+            sys.stdout.buffer.write(line)
+            return 0
+        return launch(options, cmd, os.environ.pop("_PANEL_CHILD", "") == "1")
+    print(json.dumps(agent(args[1:]), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

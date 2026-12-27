@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import billing
+from . import billing, reviews
 from .configuration import FILES, platform_enabled
 from .panel_paths import ROOT
 from .project_log import TYPES as LOG_TYPES
@@ -214,11 +214,24 @@ def main(argv=None):
     log.add_argument("--title", help="Optional heading for new, check or result. Omit for summary.")
     log.add_argument("--note", required=True)
     sp.add_parser("show", parents=[scope], help="Read one task by ID").add_argument("uid")
+    review = sp.add_parser("review", help="Manage a review in the original Codex thread")
+    operations = review.add_subparsers(dest="operation", required=True)
+    operations.add_parser("due", help="Checks due in this conversation").add_argument(
+        "--project", required=True
+    )
+    for op in ["status", "pause", "schedule", "claim", "complete"]:
+        subcommand = operations.add_parser(op)
+        subcommand.add_argument("uid")
+        if op == "schedule":
+            subcommand.add_argument("--at", help="Next check time (ISO with UTC offset)")
+        if op in ("claim", "complete"):
+            subcommand.add_argument("--ticket", required=op == "claim")
     for sub in ["register", "update", "heartbeat", "run", "_worker"]:
         q = sp.add_parser(sub)
         if sub in ["update", "heartbeat", "_worker"]:
             q.add_argument("uid")
         if sub in ["register", "run"]:
+            q.add_argument("--no-review", action="store_true", help="Skip automatic Codex review")
             q.add_argument("--id", dest="uid", default=None)
             q.add_argument("--name", required=True)
             q.add_argument("--owner", default="Agent")
@@ -291,6 +304,13 @@ def main(argv=None):
             q.add_argument("cmd", nargs=argparse.REMAINDER)
     args = vars(parser.parse_args(argv))
     action = args.pop("action")
+    if action == "review":
+        if args["operation"] == "due":
+            write(reviews.due(args["project"]))
+        else:
+            write(reviews.command(**args))
+        return 0
+    no_review = args.pop("no_review", False)
     display = FILES.current[1]
     if action == "resources":
         write(capacity.query(**args))
@@ -460,7 +480,10 @@ def main(argv=None):
                 write(brief(existing))
                 return 0
     t = edit(uid, patch, "Agent", create=action in ("register", "run"))
-    write(brief(t))
+    info = brief(t)
+    if action in ("register", "run") and not no_review:
+        info["review"] = reviews.register(t)
+    write(info)
     if action == "run":
         if detached:
             flags = (

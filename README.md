@@ -177,11 +177,29 @@ python panel.py agent register --project "GraphFold" --name "Train graph encoder
 
 `register` 关联已有作业，`run` 会启动新命令并登记。已登记的 Slurm 作业随采样同步状态。Worktop 依据实际开始时间和预计完成时间估算进度。没有可靠估时的任务显示 `—`。
 
-跨会话跟踪时，向 Agent 提供 [Coding Panel Skill](agent-skill/coding-panel/SKILL.md) 和同一份仓库的绝对路径。请连同 `scripts/` 一起安装。新任务使用 Codex 桌面端绑定原对话的 heartbeat。Agent 会在排队时复核开工时间，运行后按 ETA 安排检查，提前或延后时同步改期。到期后在原对话核对日志和产物，按授权恢复或接续任务。
+### 原对话定时复核
 
-[计划核验脚本](agent-skill/coding-panel/scripts/heartbeat.py) 生成定时参数并只读核对本机保存的目标线程、状态和时间规则（核验需 Python 3.11+）。计划记录保存在各任务的 `timer.json`。只有完成现场检查并回读任务档案才算复核成功。
+将 [Coding Panel Skill](agent-skill/coding-panel/SKILL.md) 安装到负责计算的 Codex 环境。保持 Panel 服务运行，确保本机 Codex CLI 支持 [codex queue](https://learn.chatgpt.com/docs/cli/reference)。对于由 Codex 登记的正式长程任务，Panel 从调用环境取得会话 ID，每个新 Task 都有自己的定时记录。无需配置云端计划。
 
-自动复核依赖原对话的桌面定时工具和本机访问权限。部分 WSL 对话可能缺少此工具，Agent 会报告未设置并保留待查时间，不另开云端对话。电脑休眠或对话忙碌可能延迟触发。Panel 不在后台调用模型，外部程序改变的 ETA 在 Agent 下次检查时同步。
+- Windows 使用 PATH 中的 `codex.exe`。WSL 使用桌面应用配套的 Codex CLI，找不到时尝试用户级 CLI 或系统命令。原对话与 Panel 必须使用同一用户及对应的 Codex 环境。
+- WSL 中请在 Windows 文件系统上的仓库根目录调用 `python3 bin/panel agent ...`。此入口需要 WSL 互操作和可用的 Windows `python.exe`，会把原对话 ID 和发行版名称传给 Windows 后端。发行版应与 `config.json` 的 `wsl` 一致。
+- 在没有会话 ID 的终端中登记，或在 `register`、`run` 时加入 `--no-review`，仅保存任务。旧计划不会自动迁移。
+
+Panel 约每 5 秒检查一次。排队时跟随 ETD，开工后跟随 ETA，暂时无法估时则默认 15 分钟后复查。任务提前结束且仍待验收时，默认留出 60 秒给当前 Agent 回写结果。取消或归档会停止后续投递。
+
+```powershell
+python panel.py agent review status TASK_ID
+python panel.py agent review due --project "GraphFold"
+python panel.py agent review claim TASK_ID --ticket TICKET
+# 实查设备、更新任务与日志，回读后再确认
+python panel.py agent review complete TASK_ID --ticket TICKET
+python panel.py agent review pause TASK_ID
+python panel.py agent review schedule TASK_ID --at ISO_TIME
+```
+
+`ISO_TIME` 使用带时区的未来时间。改期会使旧票据失效。只有原对话能领取和完成复查，完成前需要本轮新的 Agent 检查备注。未结束的任务会安排下一次检查。
+
+忙碌对话在当前轮结束后处理排队消息，也可通过 `due` 主动查收。已入队的消息保留在原会话。若目标会话已卸载且本地服务无法唤醒它，消息会等到重新加载后处理。`wake_warning` 表示唤醒未获确认。`blocked` 或 `uncertain` 时请先核对队列和执行环境，避免重复投递。只有 `completed` 表示终态已验收。
 
 ### 预算和支出
 
@@ -210,6 +228,7 @@ python panel.py agent log --project "GraphFold" --type summary --note "T1 and T2
 ```text
 bjmu-code-panel/
 ├── panel.py                      # 源码入口
+├── bin/panel                     # WSL 调用 Windows 后端的桥接入口
 ├── src/bjmu_code_panel/          # 服务、采集器、Web 界面与文档模板
 ├── agent-skill/coding-panel/     # Agent 工作规范
 ├── tests/                        # 隔离测试
@@ -218,7 +237,7 @@ bjmu-code-panel/
 └── projects/<project>/
     ├── project.json              # 项目索引
     ├── events.jsonl              # 项目日志
-    ├── tasks/<id>/               # task.json、events.jsonl、progress.json
+    ├── tasks/<id>/               # task.json、events.jsonl、progress.json、timer.json
     └── doc/<title>/              # index.html、样式、脚本与图片
 ```
 
